@@ -29,6 +29,7 @@ export interface MenuDishItem {
   description: string;
   dietType: MenuDietType;
   isAvailable: boolean;
+  imageUrl?: string;
 }
 
 export interface MenuSection {
@@ -414,6 +415,215 @@ export function normalizeMenuDietType(
   return "veg";
 }
 
+type DishArtCategory =
+  | "coffee"
+  | "bakery"
+  | "grill"
+  | "pizza"
+  | "burger"
+  | "bowl"
+  | "asian"
+  | "plate";
+
+function inferDishArtCategory(
+  dishName: string,
+  sectionTitle = ""
+): DishArtCategory {
+  const corpus = `${dishName} ${sectionTitle}`.toLowerCase();
+  if (
+    /\b(espresso|latte|cappuccino|americano|mocha|coffee|brew|chai|matcha|tea|frappe|macchiato|milkshake|cooler)\b/.test(
+      corpus
+    )
+  ) {
+    return "coffee";
+  }
+  if (
+    /\b(croissant|cake|brownie|pastry|tiramisu|waffle|pancake|muffin|cookie|dessert|cheesecake|sweet|gulab|halwa|ice cream)\b/.test(
+      corpus
+    )
+  ) {
+    return "bakery";
+  }
+  if (
+    /\b(tikka|kebab|kabab|tandoor|tandoori|biryani|curry|masala|paneer|naan|roti|kulcha|dal|seekh|skewer|bbq|grill|butter chicken|korma|chaap)\b/.test(
+      corpus
+    )
+  ) {
+    return "grill";
+  }
+  if (
+    /\b(pizza|flatbread|pasta|lasagna|risotto|sourdough|bruschetta|garlic bread|spaghetti|penne|margherita)\b/.test(
+      corpus
+    )
+  ) {
+    return "pizza";
+  }
+  if (
+    /\b(burger|sandwich|slider|wrap|taco|roll|frankie|fries|sub|toast|panini)\b/.test(
+      corpus
+    )
+  ) {
+    return "burger";
+  }
+  if (
+    /\b(bowl|salad|smoothie|juice|acai|poke|quinoa|avocado|detox|sprout|fruit)\b/.test(
+      corpus
+    )
+  ) {
+    return "bowl";
+  }
+  if (
+    /\b(momos|momo|dimsum|dim sum|ramen|sushi|noodle|noodles|manchurian|dumpling|wok|hakka|chowmein|rice)\b/.test(
+      corpus
+    )
+  ) {
+    return "asian";
+  }
+  return "plate";
+}
+
+function hashStringDeterministic(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Generates a deterministic, lightweight SVG dish thumbnail data URI so every
+ * menu item has crisp artwork immediately with zero external network failures.
+ */
+export function buildAutoDishImageUrl(
+  dishName: string,
+  dietType: MenuDietType = "veg",
+  sectionTitle = ""
+): string {
+  const category = inferDishArtCategory(dishName, sectionTitle);
+  const seed = hashStringDeterministic(`${dishName}:${sectionTitle}:${category}`);
+  const accents = ["#F5E0C0", "#F59E0B", "#6EE7B7", "#D6E2FA"];
+  const accent = accents[seed % accents.length];
+  const dietDot =
+    dietType === "non_veg"
+      ? "#EF4444"
+      : dietType === "egg"
+      ? "#F59E0B"
+      : "#22C55E";
+
+  let glyph = "";
+  switch (category) {
+    case "coffee":
+      glyph = `<path d="M24 30h24v12a10 10 0 0 1-10 10h-4a10 10 0 0 1-10-10V30Z" fill="none" stroke="${accent}" stroke-width="2.5"/><path d="M48 33h4a4 4 0 0 1 0 8h-4" fill="none" stroke="${accent}" stroke-width="2.5"/><path d="M31 20c0 3 2 4 2 6m7-6c0 3 2 4 2 6" stroke="${accent}" stroke-width="2" stroke-linecap="round"/>`;
+      break;
+    case "bakery":
+      glyph = `<path d="M21 44h30l-3 9H24l-3-9Z" fill="none" stroke="${accent}" stroke-width="2.5" stroke-linejoin="round"/><path d="M23 44c0-8 6-14 13-14s13 6 13 14" fill="none" stroke="${accent}" stroke-width="2.5"/><circle cx="36" cy="24" r="3.5" fill="${accent}"/>`;
+      break;
+    case "grill":
+      glyph = `<path d="M23 48L49 22" stroke="${accent}" stroke-width="2.5" stroke-linecap="round"/><rect x="27" y="34" width="9" height="7" rx="2" transform="rotate(-45 27 34)" fill="${accent}" opacity="0.9"/><rect x="35" y="26" width="9" height="7" rx="2" transform="rotate(-45 35 26)" fill="${accent}" opacity="0.65"/><path d="M24 52h24" stroke="${accent}" stroke-width="2" stroke-linecap="round" opacity="0.6"/>`;
+      break;
+    case "pizza":
+      glyph = `<circle cx="36" cy="37" r="15" fill="none" stroke="${accent}" stroke-width="2.5"/><circle cx="36" cy="37" r="10" fill="none" stroke="${accent}" stroke-width="1.5" opacity="0.6"/><circle cx="32" cy="34" r="2" fill="${accent}"/><circle cx="40" cy="35" r="2" fill="${accent}"/><circle cx="35" cy="41" r="2" fill="${accent}"/>`;
+      break;
+    case "burger":
+      glyph = `<path d="M22 33c0-7 6-11 14-11s14 4 14 11H22Z" fill="none" stroke="${accent}" stroke-width="2.5"/><path d="M21 38h30M22 44h28" stroke="${accent}" stroke-width="2.5" stroke-linecap="round"/><path d="M23 44h26v4a4 4 0 0 1-4 4H27a4 4 0 0 1-4-4v-4Z" fill="none" stroke="${accent}" stroke-width="2.5"/>`;
+      break;
+    case "bowl":
+      glyph = `<path d="M20 35h32a16 16 0 0 1-32 0Z" fill="none" stroke="${accent}" stroke-width="2.5" stroke-linejoin="round"/><path d="M27 35c1-5 5-8 9-8s8 3 9 8" fill="none" stroke="${accent}" stroke-width="2"/><circle cx="32" cy="31" r="2" fill="${accent}"/><circle cx="40" cy="31" r="2" fill="${accent}"/>`;
+      break;
+    case "asian":
+      glyph = `<path d="M21 37h30a15 15 0 0 1-30 0Z" fill="none" stroke="${accent}" stroke-width="2.5"/><path d="M25 27l22-5M25 32l24-3" stroke="${accent}" stroke-width="2.2" stroke-linecap="round"/>`;
+      break;
+    default:
+      glyph = `<circle cx="36" cy="37" r="15" fill="none" stroke="${accent}" stroke-width="2.5"/><circle cx="36" cy="37" r="8" fill="none" stroke="${accent}" stroke-width="1.8" opacity="0.65"/><path d="M36 29v16M28 37h16" stroke="${accent}" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>`;
+      break;
+  }
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72"><defs><radialGradient id="g" cx="35%" cy="25%" r="75%"><stop offset="0%" stop-color="${accent}" stop-opacity="0.22"/><stop offset="100%" stop-color="#17181A" stop-opacity="1"/></radialGradient></defs><rect width="72" height="72" rx="16" fill="#17181A"/><rect width="72" height="72" rx="16" fill="url(#g)"/><rect x="1.5" y="1.5" width="69" height="69" rx="14.5" fill="none" stroke="${accent}" stroke-opacity="0.24" stroke-width="1.2"/>${glyph}<circle cx="58" cy="14" r="3.5" fill="${dietDot}"/></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/** Validate custom or stored dish image URLs safely (blocks javascript: / vbscript:). */
+export function sanitizeDishImageUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("data:image/") ||
+    trimmed.startsWith("/")
+  ) {
+    return trimmed;
+  }
+  return undefined;
+}
+
+/**
+ * Safely parse JSON from LLM output, stripping markdown code fences, prose wrappers,
+ * and trailing commas without crashing on unexpected model output.
+ */
+export function extractMenuJsonObject(
+  rawText: string
+): { ok: true; data: Record<string, unknown> } | { ok: false; error: string } {
+  const input = String(rawText ?? "").trim();
+  if (!input) {
+    return { ok: false, error: "Model returned an empty response." };
+  }
+
+  const candidates: string[] = [];
+  const fenceMatch = input.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch?.[1]) {
+    candidates.push(fenceMatch[1].trim());
+  }
+
+  const strippedDirect = input
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  if (strippedDirect && !candidates.includes(strippedDirect)) {
+    candidates.push(strippedDirect);
+  }
+
+  const firstObj = input.indexOf("{");
+  const lastObj = input.lastIndexOf("}");
+  if (firstObj >= 0 && lastObj > firstObj) {
+    const slicedObj = input.slice(firstObj, lastObj + 1);
+    if (!candidates.includes(slicedObj)) {
+      candidates.push(slicedObj);
+    }
+  }
+
+  const firstArr = input.indexOf("[");
+  const lastArr = input.lastIndexOf("]");
+  if (firstArr >= 0 && lastArr > firstArr && (firstObj < 0 || firstArr < firstObj)) {
+    const slicedArr = input.slice(firstArr, lastArr + 1);
+    if (!candidates.includes(slicedArr)) {
+      candidates.push(slicedArr);
+    }
+  }
+
+  for (const candidate of candidates) {
+    const cleaned = candidate.replace(/,\s*([}\]])/g, "$1");
+    try {
+      const parsed: unknown = JSON.parse(cleaned);
+      if (Array.isArray(parsed)) {
+        return { ok: true, data: { sections: parsed } };
+      }
+      if (parsed && typeof parsed === "object") {
+        return { ok: true, data: parsed as Record<string, unknown> };
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+
+  return {
+    ok: false,
+    error: "Model response did not contain valid menu JSON.",
+  };
+}
+
 /** Normalize raw parsed AI JSON or stored DB JSONB into safe typed MenuSection[]. */
 export function normalizeMenuSections(rawSections: unknown): MenuSection[] {
   if (!Array.isArray(rawSections)) return [];
@@ -442,6 +652,14 @@ export function normalizeMenuSections(rawSections: unknown): MenuSection[] {
         typeof priceRaw === "number"
           ? String(priceRaw)
           : String(priceRaw ?? "").trim();
+      const dietType = normalizeMenuDietType(
+        item.dietType ?? item.diet_type ?? item.diet,
+        name,
+        description
+      );
+      const imageUrl =
+        sanitizeDishImageUrl(item.imageUrl ?? item.image_url ?? item.image) ??
+        buildAutoDishImageUrl(name, dietType, title || "Chef's Selection");
 
       items.push({
         id:
@@ -451,17 +669,14 @@ export function normalizeMenuSections(rawSections: unknown): MenuSection[] {
         name,
         price,
         description,
-        dietType: normalizeMenuDietType(
-          item.dietType ?? item.diet_type ?? item.diet,
-          name,
-          description
-        ),
+        dietType,
         isAvailable:
           typeof item.isAvailable === "boolean"
             ? item.isAvailable
             : typeof item.is_available === "boolean"
             ? item.is_available
             : true,
+        imageUrl,
       });
     }
 
@@ -497,6 +712,11 @@ export function createStarterMenu(
           description: "Charred sourdough, heirloom tomato confit, cold-pressed basil oil.",
           dietType: "veg",
           isAvailable: true,
+          imageUrl: buildAutoDishImageUrl(
+            "Smoked Burrata Flatbread",
+            "veg",
+            "Signature Plates"
+          ),
         },
         {
           id: det ? "starter-dish-2" : createMenuLocalId("dish"),
@@ -505,6 +725,11 @@ export function createStarterMenu(
           description: "Slow-roasted over white ember with roasted garlic toum.",
           dietType: "non_veg",
           isAvailable: true,
+          imageUrl: buildAutoDishImageUrl(
+            "Charcoal Pepper Chicken Skewers",
+            "non_veg",
+            "Signature Plates"
+          ),
         },
       ],
     },
@@ -519,6 +744,11 @@ export function createStarterMenu(
           description: "Chikmagalur light roast with toasted hazelnut notes.",
           dietType: "veg",
           isAvailable: true,
+          imageUrl: buildAutoDishImageUrl(
+            "Single-Origin Pour Over",
+            "veg",
+            "Craft Brews & Coolers"
+          ),
         },
       ],
     },

@@ -10,8 +10,10 @@ import {
 } from "lucide-react";
 import {
   MENU_THEMES,
+  buildAutoDishImageUrl,
   buildMenuWhatsAppOrderUrl,
   formatDishPrice,
+  sanitizeDishImageUrl,
   type MenuDietType,
   type MenuRecord,
 } from "@/lib/menus";
@@ -337,30 +339,58 @@ export function PublicMenuView({
                         )
                       : null;
 
+                  const fallbackThumb = buildAutoDishImageUrl(
+                    item.name,
+                    item.dietType,
+                    section.title
+                  );
+                  const dishThumb =
+                    sanitizeDishImageUrl(item.imageUrl) ?? fallbackThumb;
+
                   return (
                     <div
                       key={item.id}
-                      className={`py-3 first:pt-1 last:pb-1 flex items-start justify-between gap-3 ${
+                      className={`py-3.5 first:pt-1 last:pb-1 flex items-start justify-between gap-3 ${
                         item.isAvailable ? "" : "opacity-55"
                       }`}
                     >
-                      <div className="min-w-0 space-y-1 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <DietIndicator dietType={item.dietType} />
-                          <h3 className="text-sm sm:text-[15px] font-semibold text-white">
-                            {item.name}
-                          </h3>
-                          {!item.isAvailable && (
-                            <span className="px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-bold uppercase tracking-wider">
-                              Sold Out
-                            </span>
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <div
+                          className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden border shrink-0 bg-[#17181A]"
+                          style={{ borderColor: theme.cardBorder }}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={dishThumb}
+                            alt={item.name}
+                            loading="lazy"
+                            onError={(e) => {
+                              if (e.currentTarget.src !== fallbackThumb) {
+                                e.currentTarget.src = fallbackThumb;
+                              }
+                            }}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+
+                        <div className="min-w-0 space-y-1 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <DietIndicator dietType={item.dietType} />
+                            <h3 className="text-sm sm:text-[15px] font-semibold text-white">
+                              {item.name}
+                            </h3>
+                            {!item.isAvailable && (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-bold uppercase tracking-wider">
+                                Sold Out
+                              </span>
+                            )}
+                          </div>
+                          {item.description && (
+                            <p className="text-xs text-[#A1A4A2] leading-relaxed">
+                              {item.description}
+                            </p>
                           )}
                         </div>
-                        {item.description && (
-                          <p className="text-xs text-[#A1A4A2] leading-relaxed pl-6">
-                            {item.description}
-                          </p>
-                        )}
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0 pt-0.5">

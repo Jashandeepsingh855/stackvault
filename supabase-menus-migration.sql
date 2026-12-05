@@ -72,7 +72,7 @@ create policy "Authenticated users can delete own menus"
   on public.menus
   for delete
   to authenticated
-  with check ((select auth.uid()) = user_id);
+  using ((select auth.uid()) = user_id);
 
 -- 3. Public RPC for /menu/[slug] diner view (never exposes user_id)
 drop function if exists public.resolve_public_menu(text);

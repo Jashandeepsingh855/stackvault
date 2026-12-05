@@ -11,12 +11,14 @@ import {
   Eye,
   EyeOff,
   FileText,
+  ImageIcon,
   KeyRound,
   Loader2,
   MessageSquare,
   Palette,
   Plus,
   QrCode,
+  RefreshCw,
   Save,
   Sparkles,
   Trash2,
@@ -26,16 +28,21 @@ import {
   X,
 } from "lucide-react";
 import { sanitizeSlug } from "@/lib/cards";
-import { downloadPrintReadyQrPng } from "@/lib/qr";
+import {
+  downloadPrintReadyQrPng,
+  downloadPrintReadyQrSvg,
+} from "@/lib/qr";
 import { useOrigin } from "@/lib/useOrigin";
 import { useEditorialReveal } from "@/lib/useEditorialReveal";
 import {
   MENU_THEMES,
   MENU_THEME_LIST,
+  buildAutoDishImageUrl,
   createMenuLocalId,
   createStarterMenu,
   detectMenuVibeAndTheme,
   generateMenuSlug,
+  sanitizeDishImageUrl,
   type MenuDietType,
   type MenuDishItem,
   type MenuRecord,
@@ -58,7 +65,8 @@ interface MenuStudioClientProps {
   userEmail: string;
 }
 
-const SESSION_KEY_STORAGE = "qrnova_menu_ai_key";
+const SESSION_OPENROUTER_KEY_STORAGE = "qrnova_menu_openrouter_key";
+const SESSION_GEMINI_KEY_STORAGE = "qrnova_menu_gemini_key";
 const SESSION_PROVIDER_STORAGE = "qrnova_menu_ai_provider";
 
 export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
@@ -80,14 +88,16 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [downloadingQr, setDownloadingQr] = useState(false);
+  const [downloadingSvg, setDownloadingSvg] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
   // AI Importer State
   const [aiProvider, setAiProvider] = useState<"gemini" | "openrouter">(
-    "gemini"
+    "openrouter"
   );
-  const [aiApiKey, setAiApiKey] = useState("");
+  const [openrouterKey, setOpenrouterKey] = useState("");
+  const [geminiKey, setGeminiKey] = useState("");
   const [showApiKey, setShowApiKey] = useState(false);
   const [envProviders, setEnvProviders] = useState({
     gemini: false,
@@ -95,6 +105,7 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
   });
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [importingAi, setImportingAi] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   useEditorialReveal(containerRef, `${viewMode}-${activeMenu.id}`);
 
@@ -126,11 +137,17 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
     void Promise.resolve().then(() => {
       if (!mounted || typeof window === "undefined") return;
       try {
-        const cachedKey = window.sessionStorage.getItem(SESSION_KEY_STORAGE);
+        const cachedOpenRouter = window.sessionStorage.getItem(
+          SESSION_OPENROUTER_KEY_STORAGE
+        );
+        const cachedGemini = window.sessionStorage.getItem(
+          SESSION_GEMINI_KEY_STORAGE
+        );
         const cachedProvider = window.sessionStorage.getItem(
           SESSION_PROVIDER_STORAGE
         );
-        if (cachedKey) setAiApiKey(cachedKey);
+        if (cachedOpenRouter) setOpenrouterKey(cachedOpenRouter);
+        if (cachedGemini) setGeminiKey(cachedGemini);
         if (cachedProvider === "openrouter" || cachedProvider === "gemini") {
           setAiProvider(cachedProvider);
         }
@@ -177,15 +194,27 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
   }
 
   function handleNewMenu() {
-    const fresh = createStarterMenu("House Bistro & Kitchen");
-    setActiveMenu(fresh);
+    const fresh = createStarterMenu("New Kitchen Menu");
+    setActiveMenu({
+      ...fresh,
+      tagline: "",
+      logo_url: null,
+    });
     setSelectedFile(null);
-    showToast("Started a new dark Menu QR draft.");
+    setAiError(null);
+    if (aiFileInputRef.current) {
+      aiFileInputRef.current.value = "";
+    }
+    if (viewMode === "preview") {
+      setViewMode("editor");
+    }
+    showToast("Started a fresh Menu QR draft.");
   }
 
   function handleSelectSavedMenu(menu: MenuRecord) {
     setActiveMenu(menu);
     setSelectedFile(null);
+    setAiError(null);
   }
 
   function handleAutoSenseTheme() {
@@ -204,17 +233,20 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
   }
 
   function handleAddSection() {
+    const sectionTitle = `New Section ${activeMenu.sections.length + 1}`;
+    const dishName = "House Special Dish";
     const nextSection: MenuSection = {
       id: createMenuLocalId("sec"),
-      title: `New Section ${activeMenu.sections.length + 1}`,
+      title: sectionTitle,
       items: [
         {
           id: createMenuLocalId("dish"),
-          name: "House Special Dish",
+          name: dishName,
           price: "280",
           description: "Freshly prepared daily with signature spices.",
           dietType: "veg",
           isAvailable: true,
+          imageUrl: buildAutoDishImageUrl(dishName, "veg", sectionTitle),
         },
       ],
     };
@@ -253,6 +285,7 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
   }
 
   function handleAddDish(sectionId: string) {
+    const targetSection = activeMenu.sections.find((s) => s.id === sectionId);
     const newDish: MenuDishItem = {
       id: createMenuLocalId("dish"),
       name: "",
@@ -260,6 +293,11 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
       description: "",
       dietType: "veg",
       isAvailable: true,
+      imageUrl: buildAutoDishImageUrl(
+        "Chef Special",
+        "veg",
+        targetSection?.title ?? ""
+      ),
     };
     setActiveMenu((prev) => ({
       ...prev,
@@ -306,21 +344,20 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
       return;
     }
 
-    const hasEnvKey =
-      aiProvider === "gemini" ? envProviders.gemini : envProviders.openrouter;
-    if (!aiApiKey.trim() && !hasEnvKey) {
-      showToast(
-        `Enter your free ${
-          aiProvider === "gemini" ? "Gemini" : "OpenRouter"
-        } API key first.`,
-        "error"
-      );
-      return;
-    }
+    const activeProviderKey = (
+      aiProvider === "openrouter" ? openrouterKey : geminiKey
+    ).trim();
 
     if (typeof window !== "undefined") {
       try {
-        window.sessionStorage.setItem(SESSION_KEY_STORAGE, aiApiKey.trim());
+        window.sessionStorage.setItem(
+          SESSION_OPENROUTER_KEY_STORAGE,
+          openrouterKey.trim()
+        );
+        window.sessionStorage.setItem(
+          SESSION_GEMINI_KEY_STORAGE,
+          geminiKey.trim()
+        );
         window.sessionStorage.setItem(SESSION_PROVIDER_STORAGE, aiProvider);
       } catch {
         // Ignore
@@ -328,12 +365,13 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
     }
 
     setImportingAi(true);
+    setAiError(null);
     try {
       const formData = new FormData();
       formData.append("file", selectedFile);
       formData.append("provider", aiProvider);
-      if (aiApiKey.trim()) {
-        formData.append("apiKey", aiApiKey.trim());
+      if (activeProviderKey) {
+        formData.append("apiKey", activeProviderKey);
       }
 
       const res = await fetch("/api/parse-menu", {
@@ -344,6 +382,10 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
       const data = (await res.json().catch(() => null)) as {
         ok?: boolean;
         error?: string;
+        details?: string;
+        modelUsed?: string;
+        modelTried?: string;
+        provider?: string;
         restaurantName?: string;
         tagline?: string;
         whatsappNumber?: string;
@@ -354,7 +396,9 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
       } | null;
 
       if (!res.ok || !data?.ok || !data.sections) {
-        throw new Error(data?.error || "Could not extract menu from file.");
+        const errMessage =
+          data?.error || `Menu extraction failed (HTTP ${res.status}).`;
+        throw new Error(errMessage);
       }
 
       const extractedCount = data.sections.reduce(
@@ -365,6 +409,10 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
       setActiveMenu((prev) => {
         const nextName =
           data.restaurantName?.trim() || prev.restaurant_name;
+        const shouldReplaceSlug =
+          !prev.slug ||
+          prev.slug === "noir-kitchen-roastery" ||
+          prev.slug.startsWith("new-kitchen-menu-");
         return {
           ...prev,
           restaurant_name: nextName,
@@ -373,10 +421,7 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
           sections: data.sections!,
           detected_vibe: data.detectedVibe ?? prev.detected_vibe,
           theme_id: data.themeId ?? prev.theme_id,
-          slug:
-            prev.slug === "noir-kitchen-roastery" || !prev.slug
-              ? generateMenuSlug(nextName)
-              : prev.slug,
+          slug: shouldReplaceSlug ? generateMenuSlug(nextName) : prev.slug,
         };
       });
 
@@ -386,10 +431,10 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
         }!`
       );
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : "Menu extraction failed.",
-        "error"
-      );
+      const message =
+        err instanceof Error ? err.message : "Menu extraction failed.";
+      setAiError(message);
+      showToast(message, "error");
     } finally {
       setImportingAi(false);
     }
@@ -510,6 +555,26 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
       );
     } finally {
       setDownloadingQr(false);
+    }
+  }
+
+  async function handleDownloadMenuQrSvg() {
+    setDownloadingSvg(true);
+    try {
+      await downloadPrintReadyQrSvg({
+        url: publicMenuUrl,
+        qrColor: "#151617",
+        logoUrl: activeMenu.logo_url,
+        slug: `menu-${cleanSlug}`,
+      });
+      showToast("Downloaded vector Menu QR SVG.");
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Failed to export SVG.",
+        "error"
+      );
+    } finally {
+      setDownloadingSvg(false);
     }
   }
 
@@ -725,7 +790,10 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
                       <button
                         key={prov.id}
                         type="button"
-                        onClick={() => setAiProvider(prov.id)}
+                        onClick={() => {
+                          setAiProvider(prov.id);
+                          setAiError(null);
+                        }}
                         className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                           aiProvider === prov.id
                             ? "bg-[#212224] text-white shadow-xs"
@@ -766,8 +834,19 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
                       <input
                         id="menu-ai-key"
                         type={showApiKey ? "text" : "password"}
-                        value={aiApiKey}
-                        onChange={(e) => setAiApiKey(e.target.value)}
+                        value={
+                          aiProvider === "openrouter"
+                            ? openrouterKey
+                            : geminiKey
+                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (aiProvider === "openrouter") {
+                            setOpenrouterKey(val);
+                          } else {
+                            setGeminiKey(val);
+                          }
+                        }}
                         placeholder={
                           (
                             aiProvider === "gemini"
@@ -776,8 +855,8 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
                           )
                             ? "Using server key (or paste override)"
                             : aiProvider === "gemini"
-                            ? "AIza... (session only)"
-                            : "sk-or-v1-... (session only)"
+                            ? "Paste Gemini API key (session only)"
+                            : "Paste OpenRouter API key (session only)"
                         }
                         className="w-full pl-9 pr-10 py-2.5 rounded-2xl bg-[#F4F5F4] border border-[#E6E8E7] text-xs font-mono text-[#151617] placeholder:text-[#6A6D6B] focus:border-[#151617] focus:bg-white focus:outline-none transition-colors"
                       />
@@ -865,6 +944,15 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
                     </button>
                   </div>
                 </div>
+
+                {aiError && (
+                  <div
+                    role="alert"
+                    className="rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 font-medium"
+                  >
+                    {aiError}
+                  </div>
+                )}
               </section>
 
               {/* 2. Top Branding & Dish-Sensing Theme Settings */}
@@ -1169,130 +1257,202 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
 
                         {/* Dish Rows */}
                         <div className="space-y-2.5">
-                          {section.items.map((dish) => (
-                            <div
-                              key={dish.id}
-                              className="rounded-xl bg-white border border-[#E6E8E7] p-3 space-y-2.5"
-                            >
-                              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
-                                <div className="md:col-span-5">
-                                  <input
-                                    type="text"
-                                    value={dish.name}
-                                    onChange={(e) =>
-                                      handleUpdateDish(section.id, dish.id, {
-                                        name: e.target.value,
-                                      })
-                                    }
-                                    placeholder="Dish name"
-                                    aria-label="Dish name"
-                                    className="w-full px-3 py-2 rounded-xl bg-[#F4F5F4] border border-[#E6E8E7] text-xs sm:text-sm font-semibold text-[#151617] placeholder:text-[#6A6D6B] focus:border-[#151617] focus:bg-white focus:outline-none"
-                                  />
+                          {section.items.map((dish) => {
+                            const autoArtUrl = buildAutoDishImageUrl(
+                              dish.name || "Chef Special",
+                              dish.dietType,
+                              section.title
+                            );
+                            const effectiveThumb =
+                              sanitizeDishImageUrl(dish.imageUrl) ?? autoArtUrl;
+                            const customPhotoValue =
+                              dish.imageUrl &&
+                              !dish.imageUrl.startsWith("data:image/svg+xml")
+                                ? dish.imageUrl
+                                : "";
+
+                            return (
+                              <div
+                                key={dish.id}
+                                className="rounded-xl bg-white border border-[#E6E8E7] p-3 space-y-2.5"
+                              >
+                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+                                  <div className="sm:col-span-9 flex items-center gap-2.5 min-w-0">
+                                    <div className="w-10 h-10 rounded-xl overflow-hidden border border-[#E6E8E7] bg-[#17181A] shrink-0">
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img
+                                        src={effectiveThumb}
+                                        alt={dish.name || "Dish thumbnail"}
+                                        onError={(e) => {
+                                          if (e.currentTarget.src !== autoArtUrl) {
+                                            e.currentTarget.src = autoArtUrl;
+                                          }
+                                        }}
+                                        className="w-full h-full object-cover"
+                                      />
+                                    </div>
+                                    <input
+                                      type="text"
+                                      value={dish.name}
+                                      onChange={(e) =>
+                                        handleUpdateDish(section.id, dish.id, {
+                                          name: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Dish name"
+                                      aria-label="Dish name"
+                                      className="w-full px-3 py-2 rounded-xl bg-[#F4F5F4] border border-[#E6E8E7] text-xs sm:text-sm font-semibold text-[#151617] placeholder:text-[#6A6D6B] focus:border-[#151617] focus:bg-white focus:outline-none"
+                                    />
+                                  </div>
+
+                                  <div className="sm:col-span-3">
+                                    <input
+                                      type="text"
+                                      value={dish.price}
+                                      onChange={(e) =>
+                                        handleUpdateDish(section.id, dish.id, {
+                                          price: e.target.value,
+                                        })
+                                      }
+                                      placeholder="₹ Price"
+                                      aria-label="Dish price"
+                                      className="w-full px-3 py-2 rounded-xl bg-[#F4F5F4] border border-[#E6E8E7] font-mono text-xs sm:text-sm font-bold text-[#151617] placeholder:text-[#6A6D6B] focus:border-[#151617] focus:bg-white focus:outline-none"
+                                    />
+                                  </div>
                                 </div>
 
-                                <div className="md:col-span-2">
-                                  <input
-                                    type="text"
-                                    value={dish.price}
-                                    onChange={(e) =>
-                                      handleUpdateDish(section.id, dish.id, {
-                                        price: e.target.value,
-                                      })
-                                    }
-                                    placeholder="₹ Price"
-                                    aria-label="Dish price"
-                                    className="w-full px-3 py-2 rounded-xl bg-[#F4F5F4] border border-[#E6E8E7] font-mono text-xs sm:text-sm font-bold text-[#151617] placeholder:text-[#6A6D6B] focus:border-[#151617] focus:bg-white focus:outline-none"
-                                  />
-                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  {/* Veg / Non-Veg / Egg Selector */}
+                                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#EAECEB] border border-[#E6E8E7]">
+                                    {(
+                                      [
+                                        { id: "veg", label: "Veg", dot: "#22C55E" },
+                                        {
+                                          id: "non_veg",
+                                          label: "Non-Veg",
+                                          dot: "#EF4444",
+                                        },
+                                        { id: "egg", label: "Egg", dot: "#F59E0B" },
+                                      ] as {
+                                        id: MenuDietType;
+                                        label: string;
+                                        dot: string;
+                                      }[]
+                                    ).map((opt) => (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateDish(section.id, dish.id, {
+                                            dietType: opt.id,
+                                          })
+                                        }
+                                        className={`inline-flex items-center justify-center gap-1.5 py-1 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                                          dish.dietType === opt.id
+                                            ? "bg-[#212224] text-white shadow-xs"
+                                            : "text-[#6A6D6B] hover:text-[#151617]"
+                                        }`}
+                                      >
+                                        <span
+                                          className="w-2 h-2 rounded-full shrink-0"
+                                          style={{ backgroundColor: opt.dot }}
+                                        />
+                                        <span>{opt.label}</span>
+                                      </button>
+                                    ))}
+                                  </div>
 
-                                {/* Veg / Non-Veg / Egg Selector */}
-                                <div className="md:col-span-3 flex items-center gap-1 p-1 rounded-xl bg-[#EAECEB] border border-[#E6E8E7]">
-                                  {(
-                                    [
-                                      { id: "veg", label: "Veg", dot: "#22C55E" },
-                                      {
-                                        id: "non_veg",
-                                        label: "Non-Veg",
-                                        dot: "#EF4444",
-                                      },
-                                      { id: "egg", label: "Egg", dot: "#F59E0B" },
-                                    ] as {
-                                      id: MenuDietType;
-                                      label: string;
-                                      dot: string;
-                                    }[]
-                                  ).map((opt) => (
+                                  {/* Available / Sold Out Toggle + Delete */}
+                                  <div className="flex items-center gap-2 ml-auto">
                                     <button
-                                      key={opt.id}
                                       type="button"
                                       onClick={() =>
                                         handleUpdateDish(section.id, dish.id, {
-                                          dietType: opt.id,
+                                          isAvailable: !dish.isAvailable,
                                         })
                                       }
-                                      className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
-                                        dish.dietType === opt.id
-                                          ? "bg-[#212224] text-white shadow-xs"
-                                          : "text-[#6A6D6B] hover:text-[#151617]"
+                                      className={`px-3 py-1.5 rounded-full text-[11px] font-bold border whitespace-nowrap transition-colors cursor-pointer ${
+                                        dish.isAvailable
+                                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                          : "bg-rose-50 text-rose-700 border-rose-200"
                                       }`}
                                     >
-                                      <span
-                                        className="w-2 h-2 rounded-full shrink-0"
-                                        style={{ backgroundColor: opt.dot }}
-                                      />
-                                      <span>{opt.label}</span>
+                                      {dish.isAvailable ? "Available" : "Sold Out"}
                                     </button>
-                                  ))}
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleDeleteDish(section.id, dish.id)
+                                      }
+                                      aria-label={`Delete ${dish.name || "dish"}`}
+                                      className="p-2 rounded-full text-[#6A6D6B] hover:text-[#DC2626] hover:bg-rose-50 cursor-pointer"
+                                    >
+                                      <Trash2
+                                        className="w-3.5 h-3.5"
+                                        aria-hidden="true"
+                                      />
+                                    </button>
+                                  </div>
                                 </div>
 
-                                {/* Available / Sold Out Toggle + Delete */}
-                                <div className="md:col-span-2 flex items-center justify-between md:justify-end gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleUpdateDish(section.id, dish.id, {
-                                        isAvailable: !dish.isAvailable,
-                                      })
-                                    }
-                                    className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
-                                      dish.isAvailable
-                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                        : "bg-rose-50 text-rose-700 border-rose-200"
-                                    }`}
-                                  >
-                                    {dish.isAvailable ? "Available" : "Sold Out"}
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleDeleteDish(section.id, dish.id)
-                                    }
-                                    aria-label={`Delete ${dish.name || "dish"}`}
-                                    className="p-2 rounded-full text-[#6A6D6B] hover:text-[#DC2626] hover:bg-rose-50 cursor-pointer"
-                                  >
-                                    <Trash2
-                                      className="w-3.5 h-3.5"
-                                      aria-hidden="true"
+                                <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+                                  <div className="md:col-span-7">
+                                    <input
+                                      type="text"
+                                      value={dish.description}
+                                      onChange={(e) =>
+                                        handleUpdateDish(section.id, dish.id, {
+                                          description: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Concise dish description / ingredients..."
+                                      aria-label="Dish description"
+                                      className="w-full px-3 py-1.5 rounded-xl bg-[#F4F5F4] border border-[#E6E8E7] text-xs text-[#6A6D6B] placeholder:text-[#6A6D6B]/70 focus:border-[#151617] focus:text-[#151617] focus:bg-white focus:outline-none"
                                     />
-                                  </button>
+                                  </div>
+                                  <div className="md:col-span-5 flex items-center gap-1.5">
+                                    <div className="relative flex-1 min-w-0">
+                                      <ImageIcon
+                                        className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#6A6D6B]"
+                                        aria-hidden="true"
+                                      />
+                                      <input
+                                        type="url"
+                                        value={customPhotoValue}
+                                        onChange={(e) => {
+                                          const raw = e.target.value;
+                                          handleUpdateDish(section.id, dish.id, {
+                                            imageUrl: raw.trim() ? raw : autoArtUrl,
+                                          });
+                                        }}
+                                        placeholder="Auto dish art (or paste image URL)"
+                                        aria-label="Dish image URL"
+                                        className="w-full pl-8 pr-2.5 py-1.5 rounded-xl bg-[#F4F5F4] border border-[#E6E8E7] text-xs text-[#6A6D6B] placeholder:text-[#6A6D6B]/70 focus:border-[#151617] focus:text-[#151617] focus:bg-white focus:outline-none"
+                                      />
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateDish(section.id, dish.id, {
+                                          imageUrl: autoArtUrl,
+                                        })
+                                      }
+                                      title="Reset to auto dish artwork"
+                                      aria-label={`Reset image for ${dish.name || "dish"}`}
+                                      className="px-2.5 py-1.5 rounded-xl bg-[#EAECEB] hover:bg-[#DFE2E0] text-[#151617] text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                                    >
+                                      <RefreshCw
+                                        className="w-3 h-3"
+                                        aria-hidden="true"
+                                      />
+                                      <span>Auto</span>
+                                    </button>
+                                  </div>
                                 </div>
                               </div>
-
-                              <input
-                                type="text"
-                                value={dish.description}
-                                onChange={(e) =>
-                                  handleUpdateDish(section.id, dish.id, {
-                                    description: e.target.value,
-                                  })
-                                }
-                                placeholder="Concise dish description / ingredients..."
-                                aria-label="Dish description"
-                                className="w-full px-3 py-1.5 rounded-xl bg-[#F4F5F4] border border-[#E6E8E7] text-xs text-[#6A6D6B] placeholder:text-[#6A6D6B]/70 focus:border-[#151617] focus:text-[#151617] focus:bg-white focus:outline-none"
-                              />
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     ))}
@@ -1381,31 +1541,46 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
                 instantly.
               </p>
 
-              <div className="w-full flex items-center gap-2">
+              <div className="w-full space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={downloadingQr}
+                    onClick={() => void handleDownloadMenuQr()}
+                    className="tr-btn-press py-2.5 px-3 rounded-full bg-[#212224] hover:bg-[#151617] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {downloadingQr ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F5E0C0]" aria-hidden="true" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5 text-[#F5E0C0]" aria-hidden="true" />
+                    )}
+                    <span>Download PNG</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={downloadingSvg}
+                    onClick={() => void handleDownloadMenuQrSvg()}
+                    className="tr-btn-press py-2.5 px-3 rounded-full bg-[#F5E0C0] hover:bg-[#ECD0A6] text-[#151617] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {downloadingSvg ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>Download SVG</span>
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => void handleCopyMenuLink()}
-                  className="tr-btn-press flex-1 py-2.5 px-3 rounded-full bg-[#EAECEB] hover:bg-[#DFE2E0] text-[#151617] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="tr-btn-press w-full py-2.5 px-3 rounded-full bg-[#EAECEB] hover:bg-[#DFE2E0] text-[#151617] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   {copiedLink ? (
                     <Check className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
                   ) : (
                     <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                   )}
-                  <span>{copiedLink ? "Copied" : "Copy Link"}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={downloadingQr}
-                  onClick={() => void handleDownloadMenuQr()}
-                  className="tr-btn-press flex-1 py-2.5 px-3 rounded-full bg-[#212224] hover:bg-[#151617] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {downloadingQr ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F5E0C0]" aria-hidden="true" />
-                  ) : (
-                    <Download className="w-3.5 h-3.5 text-[#F5E0C0]" aria-hidden="true" />
-                  )}
-                  <span>Download PNG</span>
+                  <span>{copiedLink ? "Copied Live URL" : "Copy Live Link"}</span>
                 </button>
               </div>
             </div>

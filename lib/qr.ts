@@ -287,3 +287,62 @@ export async function downloadPrintReadyQrPng({
     URL.revokeObjectURL(qrObjectUrl);
   }
 }
+
+/**
+ * Exports a crisp vector SVG QR code using qr-code-styling (ECC H)
+ * with embedded badged logo support.
+ */
+export async function downloadPrintReadyQrSvg({
+  url,
+  qrColor,
+  colorMode = "solid",
+  gradientColor = "#2563EB",
+  dotStyle = "rounded",
+  cornerStyle = "extra-rounded",
+  logoUrl,
+  logoBadgeShape = "rounded",
+  slug,
+}: QrExportOptions): Promise<void> {
+  const { default: QRCodeStyling } = await import("qr-code-styling");
+
+  const embeddedLogo = logoUrl
+    ? await createBadgedLogoDataUrl(logoUrl, logoBadgeShape)
+    : null;
+
+  const qr = new QRCodeStyling(
+    buildQrStylingOptions({
+      url,
+      qrColor,
+      colorMode,
+      gradientColor,
+      dotStyle,
+      cornerStyle,
+      size: 1000,
+      type: "svg",
+      margin: 24,
+      embeddedLogo,
+    })
+  );
+
+  const rawBlob = await qr.getRawData("svg");
+  if (!rawBlob) {
+    throw new Error("Failed to generate SVG QR data.");
+  }
+
+  const blob =
+    rawBlob instanceof Blob
+      ? rawBlob
+      : new Blob([new Uint8Array(rawBlob)], { type: "image/svg+xml" });
+  const svgUrl = URL.createObjectURL(blob);
+
+  try {
+    const link = document.createElement("a");
+    link.href = svgUrl;
+    link.download = `${slug || "qrnova"}-qr.svg`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(svgUrl);
+  }
+}

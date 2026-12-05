@@ -1,12 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildAutoDishImageUrl,
   buildMenuWhatsAppOrderUrl,
   detectMenuVibeAndTheme,
+  extractMenuJsonObject,
   formatDishPrice,
   generateMenuSlug,
   normalizeMenuDietType,
   normalizeMenuSections,
+  sanitizeDishImageUrl,
 } from "./menus.ts";
 
 test("detectMenuVibeAndTheme identifies cafe, tandoor, fresh bowls, and bistro menus accurately", () => {
@@ -103,4 +106,29 @@ test("menu slug generation and WhatsApp ordering URL behave safely", () => {
   const waUrl = buildMenuWhatsAppOrderUrl("+91 98765 43210", "Noir Roastery", "Iced Latte");
   assert.ok(waUrl?.startsWith("https://wa.me/919876543210?text="));
   assert.ok(waUrl?.includes("Iced%20Latte"));
+});
+
+test("extractMenuJsonObject strips markdown fences, prose, trailing commas, and rejects invalid text safely", () => {
+  const fenced = extractMenuJsonObject(
+    'Here is your menu:\n```json\n{"restaurantName":"Cafe Nova","sections":[{"title":"Coffee","items":[{"name":"Latte","price":"220",}],}],}\n```'
+  );
+  assert.equal(fenced.ok, true);
+  if (fenced.ok) {
+    assert.equal(fenced.data.restaurantName, "Cafe Nova");
+    const sections = normalizeMenuSections(fenced.data.sections);
+    assert.equal(sections[0].items[0].imageUrl?.startsWith("data:image/svg+xml"), true);
+  }
+
+  const invalid = extractMenuJsonObject("Sorry, I cannot process this right now.");
+  assert.equal(invalid.ok, false);
+});
+
+test("auto dish images and URL sanitization behave safely", () => {
+  const art = buildAutoDishImageUrl("Espresso Latte", "veg", "Coffee Bar");
+  assert.ok(art.startsWith("data:image/svg+xml;charset=utf-8,"));
+  assert.equal(sanitizeDishImageUrl("javascript:alert(1)"), undefined);
+  assert.equal(
+    sanitizeDishImageUrl("https://cdn.qrnova.online/dish.jpg"),
+    "https://cdn.qrnova.online/dish.jpg"
+  );
 });
