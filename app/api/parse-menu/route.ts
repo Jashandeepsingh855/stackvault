@@ -6,6 +6,7 @@ import {
   isSupabaseServerConfigured,
 } from "@/lib/supabase/server";
 import {
+  buildTailoredCustomTheme,
   detectMenuVibeAndTheme,
   extractMenuJsonObject,
   normalizeMenuSections,
@@ -53,7 +54,11 @@ Read the uploaded menu image or PDF carefully and return ONLY valid JSON (no mar
 {
   "restaurantName": "string",
   "tagline": "string",
-  "whatsappNumber": "string",
+  "themeSuggestion": {
+    "cuisineStyle": "string (e.g. Artisanal Coffee & Roastery, Charcoal Tandoor Grill, Coastal Seafood Kitchen)",
+    "primaryAccent": "#hex (light high-contrast highlight matching brand/cuisine vibe)",
+    "surfaceBg": "#hex (rich deep obsidian/charcoal surface background)"
+  },
   "sections": [
     {
       "title": "Section Name (e.g. Starters, Espresso Bar, Mains, Desserts)",
@@ -603,9 +608,6 @@ export async function POST(request: Request) {
       parsed.restaurantName ?? parsed.restaurant_name ?? ""
     ).trim();
     const tagline = String(parsed.tagline ?? "").trim();
-    const whatsappNumber = String(
-      parsed.whatsappNumber ?? parsed.whatsapp_number ?? ""
-    ).trim();
     const sections: MenuSection[] = normalizeMenuSections(parsed.sections);
 
     if (sections.length === 0) {
@@ -622,6 +624,18 @@ export async function POST(request: Request) {
     }
 
     const detected = detectMenuVibeAndTheme(restaurantName, sections);
+    const themeHint =
+      parsed.themeSuggestion && typeof parsed.themeSuggestion === "object"
+        ? (parsed.themeSuggestion as {
+            primaryAccent?: unknown;
+            surfaceBg?: unknown;
+          })
+        : undefined;
+    const customTheme = buildTailoredCustomTheme(
+      restaurantName || detected.vibeLabel,
+      detected.themeId,
+      themeHint
+    );
 
     return NextResponse.json({
       ok: true,
@@ -629,11 +643,11 @@ export async function POST(request: Request) {
       modelUsed: extraction.modelUsed,
       restaurantName,
       tagline,
-      whatsappNumber,
       sections,
       detectedVibe: detected.vibe,
       detectedVibeLabel: detected.vibeLabel,
       themeId: detected.themeId,
+      customTheme,
       matchedKeywords: detected.matchedKeywords,
     });
   } catch (err) {

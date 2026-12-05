@@ -3,11 +3,10 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { PauseCircle, ShieldAlert, UtensilsCrossed } from "lucide-react";
 import { getSupabaseEnvConfig } from "@/lib/supabase/config";
 import {
-  MENU_THEMES,
   detectMenuVibeAndTheme,
   normalizeMenuSections,
+  parseMenuThemeValue,
   type MenuRecord,
-  type MenuThemeId,
   type MenuVibeId,
 } from "@/lib/menus";
 import { PublicMenuView } from "@/components/PublicMenuView";
@@ -44,9 +43,7 @@ function hydratePublicMenu(row: Record<string, unknown>): MenuRecord {
   const sections = normalizeMenuSections(row.sections);
   const name = String(row.restaurant_name ?? "").trim() || "Digital Menu";
   const detected = detectMenuVibeAndTheme(name, sections);
-  const rawTheme = String(row.theme_id ?? "");
-  const theme_id: MenuThemeId =
-    rawTheme in MENU_THEMES ? (rawTheme as MenuThemeId) : detected.themeId;
+  const parsedTheme = parseMenuThemeValue(row.theme_id, detected.themeId);
 
   return {
     id: String(row.id ?? ""),
@@ -55,7 +52,8 @@ function hydratePublicMenu(row: Record<string, unknown>): MenuRecord {
     tagline: String(row.tagline ?? ""),
     logo_url: typeof row.logo_url === "string" ? row.logo_url : null,
     whatsapp_number: String(row.whatsapp_number ?? ""),
-    theme_id,
+    theme_id: parsedTheme.baseId,
+    ...(parsedTheme.custom ? { custom_theme: parsedTheme.custom } : {}),
     detected_vibe: (row.detected_vibe as MenuVibeId) || detected.vibe,
     sections,
     is_active: typeof row.is_active === "boolean" ? row.is_active : true,
@@ -79,27 +77,44 @@ export default async function PublicMenuSlugPage({
   let menu: MenuRecord | null = null;
 
   if (supabase) {
-    try {
-      const { data: resolved, error: rpcError } = await supabase.rpc(
-        "resolve_public_menu",
-        { menu_slug: slug }
-      );
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        const { data: resolved, error: rpcError } = await supabase.rpc(
+          "resolve_public_menu",
+          { menu_slug: slug }
+        );
 
-      if (!rpcError && Array.isArray(resolved) && resolved.length > 0) {
-        menu = hydratePublicMenu(resolved[0] as Record<string, unknown>);
-      } else if (rpcError) {
-        const { data: fallbackRow } = await supabase
-          .from("menus")
-          .select("*")
-          .eq("slug", slug)
-          .maybeSingle();
-        if (fallbackRow) {
-          menu = hydratePublicMenu(fallbackRow as Record<string, unknown>);
+        if (!rpcError && Array.isArray(resolved) && resolved.length > 0) {
+          menu = hydratePublicMenu(resolved[0] as Record<string, unknown>);
+          break;
         }
+
+        if (!rpcError && Array.isArray(resolved) && resolved.length === 0) {
+          break;
+        }
+
+        if (rpcError) {
+          console.warn(
+            `[menu/slug] resolve_public_menu attempt ${attempt} failed:`,
+            rpcError.message
+          );
+          const { data: fallbackRow } = await supabase
+            .from("menus")
+            .select("*")
+            .eq("slug", slug)
+            .maybeSingle();
+          if (fallbackRow) {
+            menu = hydratePublicMenu(fallbackRow as Record<string, unknown>);
+            break;
+          }
+        }
+      } catch (err) {
+        console.warn(`[menu/slug] Attempt ${attempt} threw:`, err);
       }
-    } catch (err) {
-      console.error("[menu/slug] Failed to resolve public menu:", err);
-      menu = null;
+
+      if (attempt === 1) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
     }
 
     if (menu && menu.is_active) {

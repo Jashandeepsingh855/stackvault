@@ -14,12 +14,13 @@ import {
   ImageIcon,
   KeyRound,
   Loader2,
-  MessageSquare,
   Palette,
+  Pencil,
   Plus,
   QrCode,
   RefreshCw,
   Save,
+  Search,
   Sparkles,
   Trash2,
   UploadCloud,
@@ -38,11 +39,14 @@ import {
   MENU_THEMES,
   MENU_THEME_LIST,
   buildAutoDishImageUrl,
+  buildTailoredCustomTheme,
   createMenuLocalId,
   createStarterMenu,
   detectMenuVibeAndTheme,
   generateMenuSlug,
+  resolveEffectiveMenuTheme,
   sanitizeDishImageUrl,
+  type MenuCustomTheme,
   type MenuDietType,
   type MenuDishItem,
   type MenuRecord,
@@ -86,11 +90,14 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
     "editor"
   );
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [qrTargetMenu, setQrTargetMenu] = useState<MenuRecord | null>(null);
   const [saving, setSaving] = useState(false);
   const [downloadingQr, setDownloadingQr] = useState(false);
   const [downloadingSvg, setDownloadingSvg] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedSavedId, setCopiedSavedId] = useState<string | null>(null);
+  const [savedSearch, setSavedSearch] = useState("");
 
   // AI Importer State
   const [aiProvider, setAiProvider] = useState<"gemini" | "openrouter">(
@@ -172,8 +179,22 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
 
   const cleanSlug = sanitizeSlug(activeMenu.slug) || "live-menu";
   const publicMenuUrl = `${origin}/menu/${cleanSlug}`;
-  const activeTheme =
-    MENU_THEMES[activeMenu.theme_id] ?? MENU_THEMES.espresso_roast;
+  const activeTheme = resolveEffectiveMenuTheme(activeMenu);
+
+  const modalMenu = qrTargetMenu ?? activeMenu;
+  const modalCleanSlug = sanitizeSlug(modalMenu.slug) || "live-menu";
+  const modalPublicUrl = `${origin}/menu/${modalCleanSlug}`;
+
+  const filteredSavedMenus = useMemo(() => {
+    const q = savedSearch.trim().toLowerCase();
+    if (!q) return menus;
+    return menus.filter(
+      (m) =>
+        m.restaurant_name.toLowerCase().includes(q) ||
+        m.slug.toLowerCase().includes(q) ||
+        (m.tagline || "").toLowerCase().includes(q)
+    );
+  }, [menus, savedSearch]);
 
   const detectedInfo = useMemo(
     () =>
@@ -211,10 +232,16 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
     showToast("Started a fresh Menu QR draft.");
   }
 
-  function handleSelectSavedMenu(menu: MenuRecord) {
+  function handleSelectSavedMenu(menu: MenuRecord, scrollToTop = false) {
     setActiveMenu(menu);
     setSelectedFile(null);
     setAiError(null);
+    if (viewMode === "preview") {
+      setViewMode("editor");
+    }
+    if (scrollToTop && typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }
 
   function handleAutoSenseTheme() {
@@ -222,14 +249,29 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
       activeMenu.restaurant_name,
       activeMenu.sections
     );
+    const tailored = buildTailoredCustomTheme(
+      activeMenu.restaurant_name || sensed.vibeLabel,
+      sensed.themeId
+    );
     setActiveMenu((prev) => ({
       ...prev,
       detected_vibe: sensed.vibe,
       theme_id: sensed.themeId,
+      custom_theme: tailored,
     }));
     showToast(
-      `Applied ${MENU_THEMES[sensed.themeId].label} for ${sensed.vibeLabel}.`
+      `Tailored ${MENU_THEMES[sensed.themeId].label} palette for ${sensed.vibeLabel}.`
     );
+  }
+
+  function handleUpdateCustomTheme(patch: Partial<MenuCustomTheme>) {
+    setActiveMenu((prev) => ({
+      ...prev,
+      custom_theme: {
+        ...prev.custom_theme,
+        ...patch,
+      },
+    }));
   }
 
   function handleAddSection() {
@@ -388,11 +430,11 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
         provider?: string;
         restaurantName?: string;
         tagline?: string;
-        whatsappNumber?: string;
         sections?: MenuSection[];
         detectedVibe?: MenuRecord["detected_vibe"];
         detectedVibeLabel?: string;
         themeId?: MenuThemeId;
+        customTheme?: MenuCustomTheme;
       } | null;
 
       if (!res.ok || !data?.ok || !data.sections) {
@@ -409,6 +451,9 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
       setActiveMenu((prev) => {
         const nextName =
           data.restaurantName?.trim() || prev.restaurant_name;
+        const nextThemeId = data.themeId ?? prev.theme_id;
+        const nextCustomTheme =
+          data.customTheme ?? buildTailoredCustomTheme(nextName, nextThemeId);
         const shouldReplaceSlug =
           !prev.slug ||
           prev.slug === "noir-kitchen-roastery" ||
@@ -417,10 +462,10 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
           ...prev,
           restaurant_name: nextName,
           tagline: data.tagline?.trim() || prev.tagline,
-          whatsapp_number: data.whatsappNumber?.trim() || prev.whatsapp_number,
           sections: data.sections!,
           detected_vibe: data.detectedVibe ?? prev.detected_vibe,
-          theme_id: data.themeId ?? prev.theme_id,
+          theme_id: nextThemeId,
+          custom_theme: nextCustomTheme,
           slug: shouldReplaceSlug ? generateMenuSlug(nextName) : prev.slug,
         };
       });
@@ -525,12 +570,21 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
     }
   }
 
-  async function handleCopyMenuLink() {
+  async function handleCopyMenuLink(targetSlug?: string, savedId?: string) {
+    const slugToCopy = targetSlug
+      ? sanitizeSlug(targetSlug) || "live-menu"
+      : modalCleanSlug;
+    const urlToCopy = `${origin}/menu/${slugToCopy}`;
     try {
-      await navigator.clipboard.writeText(publicMenuUrl);
-      setCopiedLink(true);
-      showToast(`Copied live Menu QR URL: /menu/${cleanSlug}`);
-      setTimeout(() => setCopiedLink(false), 1800);
+      await navigator.clipboard.writeText(urlToCopy);
+      if (savedId) {
+        setCopiedSavedId(savedId);
+        setTimeout(() => setCopiedSavedId(null), 1800);
+      } else {
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 1800);
+      }
+      showToast(`Copied live Menu QR URL: /menu/${slugToCopy}`);
     } catch {
       showToast("Could not copy URL.", "error");
     }
@@ -540,12 +594,12 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
     setDownloadingQr(true);
     try {
       await downloadPrintReadyQrPng({
-        url: publicMenuUrl,
+        url: modalPublicUrl,
         qrColor: "#151617",
-        logoUrl: activeMenu.logo_url,
-        labelText: activeMenu.restaurant_name || "Scan Digital Menu",
+        logoUrl: modalMenu.logo_url,
+        labelText: modalMenu.restaurant_name || "Scan Digital Menu",
         subtitleText: "SCAN QR TO VIEW LIVE MENU",
-        slug: `menu-${cleanSlug}`,
+        slug: `menu-${modalCleanSlug}`,
       });
       showToast("Downloaded 1000×1200px Menu QR PNG.");
     } catch (err) {
@@ -562,10 +616,10 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
     setDownloadingSvg(true);
     try {
       await downloadPrintReadyQrSvg({
-        url: publicMenuUrl,
+        url: modalPublicUrl,
         qrColor: "#151617",
-        logoUrl: activeMenu.logo_url,
-        slug: `menu-${cleanSlug}`,
+        logoUrl: modalMenu.logo_url,
+        slug: `menu-${modalCleanSlug}`,
       });
       showToast("Downloaded vector Menu QR SVG.");
     } catch (err) {
@@ -636,7 +690,10 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
 
             <button
               type="button"
-              onClick={() => setQrModalOpen(true)}
+              onClick={() => {
+                setQrTargetMenu(null);
+                setQrModalOpen(true);
+              }}
               className="tr-btn-press inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white hover:bg-[#EAECEB] border border-[#E6E8E7] text-[#151617] text-xs font-semibold cursor-pointer shadow-xs"
             >
               <QrCode className="w-3.5 h-3.5 text-[#151617]" aria-hidden="true" />
@@ -967,8 +1024,7 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
                         Restaurant Branding &amp; Theme
                       </h2>
                       <p className="text-xs text-[#6A6D6B]">
-                        Logo header, WhatsApp ordering link, custom /menu/slug,
-                        and dish-matched palette
+                        Logo header, custom /menu/slug URL, and cuisine-tailored menu palette
                       </p>
                     </div>
                   </div>
@@ -1022,32 +1078,7 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
                     />
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="menu-whatsapp"
-                      className="block text-xs font-semibold text-[#151617]"
-                    >
-                      WhatsApp Ordering Number
-                    </label>
-                    <div className="relative">
-                      <MessageSquare
-                        className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6A6D6B]"
-                        aria-hidden="true"
-                      />
-                      <input
-                        id="menu-whatsapp"
-                        type="tel"
-                        value={activeMenu.whatsapp_number}
-                        onChange={(e) =>
-                          updateMenuField("whatsapp_number", e.target.value)
-                        }
-                        placeholder="+91 98765 00000"
-                        className="w-full pl-9 pr-3.5 py-2.5 rounded-2xl bg-[#F4F5F4] border border-[#E6E8E7] text-sm text-[#151617] placeholder:text-[#6A6D6B] focus:border-[#151617] focus:bg-white focus:outline-none transition-colors"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
+                  <div className="md:col-span-2 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label
                         htmlFor="menu-slug"
@@ -1097,12 +1128,23 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
                   />
                 </div>
 
-                {/* Dish-Matched Theme Presets */}
-                <div className="space-y-2">
-                  <span className="block text-xs font-semibold text-[#151617]">
-                    Customer Menu Theme
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {/* Dish-Matched Theme Presets & Tailored Colors */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="block text-xs font-semibold text-[#151617]">
+                      Customer Menu Theme Presets
+                    </span>
+                    {activeMenu.custom_theme && (
+                      <button
+                        type="button"
+                        onClick={() => updateMenuField("custom_theme", undefined)}
+                        className="text-[11px] font-bold text-[#0F766E] hover:underline cursor-pointer"
+                      >
+                        Reset Custom Colors
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {MENU_THEME_LIST.map((t) => {
                       const selected = activeMenu.theme_id === t.id;
                       const isAutoMatched = detectedInfo.themeId === t.id;
@@ -1110,7 +1152,13 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
                         <button
                           key={t.id}
                           type="button"
-                          onClick={() => updateMenuField("theme_id", t.id)}
+                          onClick={() => {
+                            setActiveMenu((prev) => ({
+                              ...prev,
+                              theme_id: t.id,
+                              custom_theme: undefined,
+                            }));
+                          }}
                           className={`tr-card-lift p-3.5 rounded-2xl border text-left transition-all cursor-pointer space-y-1.5 ${
                             selected
                               ? "border-[#212224] bg-[#212224] text-white shadow-xs"
@@ -1147,6 +1195,57 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
                         </button>
                       );
                     })}
+                  </div>
+
+                  {/* Manual Custom Palette Overrides */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                    <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#F4F5F4] border border-[#E6E8E7] text-xs cursor-pointer">
+                      <span className="font-semibold text-[#151617]">Accent</span>
+                      <span className="inline-flex items-center gap-2 font-mono text-[11px] text-[#6A6D6B]">
+                        <span>{activeTheme.accentBg}</span>
+                        <input
+                          type="color"
+                          aria-label="Custom menu accent color"
+                          value={activeTheme.accentBg}
+                          onChange={(e) =>
+                            handleUpdateCustomTheme({ accentBg: e.target.value })
+                          }
+                          className="w-6 h-6 rounded-md border-0 bg-transparent cursor-pointer"
+                        />
+                      </span>
+                    </label>
+
+                    <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#F4F5F4] border border-[#E6E8E7] text-xs cursor-pointer">
+                      <span className="font-semibold text-[#151617]">Backdrop</span>
+                      <span className="inline-flex items-center gap-2 font-mono text-[11px] text-[#6A6D6B]">
+                        <span>{activeTheme.pageBg}</span>
+                        <input
+                          type="color"
+                          aria-label="Custom menu background color"
+                          value={activeTheme.pageBg}
+                          onChange={(e) =>
+                            handleUpdateCustomTheme({ pageBg: e.target.value })
+                          }
+                          className="w-6 h-6 rounded-md border-0 bg-transparent cursor-pointer"
+                        />
+                      </span>
+                    </label>
+
+                    <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#F4F5F4] border border-[#E6E8E7] text-xs cursor-pointer">
+                      <span className="font-semibold text-[#151617]">Cards</span>
+                      <span className="inline-flex items-center gap-2 font-mono text-[11px] text-[#6A6D6B]">
+                        <span>{activeTheme.cardBg}</span>
+                        <input
+                          type="color"
+                          aria-label="Custom menu card color"
+                          value={activeTheme.cardBg}
+                          onChange={(e) =>
+                            handleUpdateCustomTheme({ cardBg: e.target.value })
+                          }
+                          className="w-6 h-6 rounded-md border-0 bg-transparent cursor-pointer"
+                        />
+                      </span>
+                    </label>
                   </div>
                 </div>
               </section>
@@ -1488,6 +1587,358 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
             )}
           </div>
         )}
+
+        {/* Saved Client Menus Table (Matching Saved Standees Style) */}
+        <section
+          aria-labelledby="saved-menus-heading"
+          className="rounded-[28px] bg-white border border-[#E6E8E7] overflow-hidden shadow-xs"
+        >
+          <div className="px-5 sm:px-6 py-4 border-b border-[#E6E8E7] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2
+                id="saved-menus-heading"
+                className="font-heading text-lg font-bold text-[#151617]"
+              >
+                Saved Client Menus
+              </h2>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F5E0C0] text-[#151617] font-mono text-xs font-bold">
+                {menus.length}
+              </span>
+            </div>
+
+            <div className="relative w-full lg:max-w-xs">
+              <Search
+                className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6A6D6B]"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={savedSearch}
+                onChange={(e) => setSavedSearch(e.target.value)}
+                placeholder="Search restaurant or /menu/slug..."
+                className="w-full pl-9 pr-3.5 py-2 bg-[#F4F5F4] rounded-full text-xs sm:text-sm text-[#151617] placeholder:text-[#6A6D6B] border border-[#E6E8E7] focus:border-[#151617] focus:bg-white focus:outline-none transition-colors"
+              />
+            </div>
+          </div>
+
+          {loadingList ? (
+            <div className="py-12 text-center text-xs text-[#6A6D6B]">
+              Loading saved client menus...
+            </div>
+          ) : filteredSavedMenus.length === 0 ? (
+            <div className="py-14 px-6 text-center space-y-2.5">
+              <div className="mx-auto w-11 h-11 rounded-2xl bg-[#F5E0C0] flex items-center justify-center text-[#151617]">
+                <UtensilsCrossed className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <p className="font-heading text-base font-bold text-[#151617]">
+                {menus.length === 0
+                  ? "No saved digital menus yet"
+                  : "No matching client menus found"}
+              </p>
+              <p className="text-xs text-[#6A6D6B] max-w-sm mx-auto">
+                {menus.length === 0
+                  ? "Import or customize a menu above and click Save Menu to add it to your client roster."
+                  : "Try clearing your search filter."}
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Mobile / Tablet Card View */}
+              <div className="lg:hidden divide-y divide-[#E6E8E7]">
+                {filteredSavedMenus.map((m) => {
+                  const mDishCount = m.sections.reduce(
+                    (sum, s) => sum + s.items.length,
+                    0
+                  );
+                  const mTheme = resolveEffectiveMenuTheme(m);
+                  const mInitials = m.restaurant_name.slice(0, 2).toUpperCase();
+                  const isCurrent = m.id === activeMenu.id;
+
+                  return (
+                    <div key={m.id} className="p-4 sm:p-5 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-2xl bg-[#F4F5F4] border border-[#E6E8E7] flex items-center justify-center shrink-0 overflow-hidden font-bold text-[#151617] text-xs">
+                            {m.logo_url ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={m.logo_url}
+                                alt={m.restaurant_name}
+                                className="w-full h-full object-contain p-0.5 bg-white"
+                              />
+                            ) : (
+                              mInitials
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-[#151617] truncate">
+                              {m.restaurant_name}
+                            </p>
+                            <p className="text-xs text-[#6A6D6B] truncate">
+                              {m.tagline || mTheme.vibeLabel}
+                            </p>
+                          </div>
+                        </div>
+
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F5E0C0] text-[#151617] font-mono text-xs font-bold shrink-0">
+                          {m.scan_count} scans
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 bg-[#F4F5F4] border border-[#E6E8E7] px-3 py-2 rounded-2xl text-xs">
+                        <span className="font-mono font-semibold text-[#151617] truncate">
+                          /menu/{m.slug}
+                        </span>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyMenuLink(m.slug, m.id)}
+                            className="font-bold text-[#151617] cursor-pointer"
+                          >
+                            {copiedSavedId === m.id ? "Copied" : "Copy"}
+                          </button>
+                          <a
+                            href={`/menu/${m.slug}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open ${m.restaurant_name} live menu`}
+                            className="text-[#6A6D6B] hover:text-[#151617]"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                          </a>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#D6E2FA]/75 text-[#151617] font-semibold">
+                          {m.sections.length} sections · {mDishCount} dishes
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 font-medium text-[#6A6D6B]">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border border-black/15"
+                            style={{ backgroundColor: mTheme.accentBg }}
+                          />
+                          <span>{mTheme.label}</span>
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectSavedMenu(m, true)}
+                          className={`py-2 px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                            isCurrent
+                              ? "bg-[#212224] text-white"
+                              : "bg-[#D6E2FA]/75 hover:bg-[#D6E2FA] text-[#151617]"
+                          }`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{isCurrent ? "Editing" : "Edit"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQrTargetMenu(m);
+                            setQrModalOpen(true);
+                          }}
+                          className="py-2 px-3 rounded-full bg-[#F4F5F4] hover:bg-[#EAECEB] text-[#151617] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>QR</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingId === m.id}
+                          onClick={() => void handleDeleteMenu(m)}
+                          className="py-2 px-3 rounded-full bg-white hover:bg-rose-50 border border-[#E6E8E7] text-[#DC2626] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          {deletingId === m.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop 5-Column Saved Menus Table */}
+              <div className="hidden lg:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-[#F4F5F4] border-b border-[#E6E8E7] text-[#6A6D6B] text-xs font-semibold select-none">
+                      <th className="py-3.5 px-6">Restaurant</th>
+                      <th className="py-3.5 px-5">Live Menu Link</th>
+                      <th className="py-3.5 px-5">Sections &amp; Theme</th>
+                      <th className="py-3.5 px-5">Scans &amp; Status</th>
+                      <th className="py-3.5 px-6 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E6E8E7] text-sm">
+                    {filteredSavedMenus.map((m) => {
+                      const mDishCount = m.sections.reduce(
+                        (sum, s) => sum + s.items.length,
+                        0
+                      );
+                      const mTheme = resolveEffectiveMenuTheme(m);
+                      const mInitials = m.restaurant_name
+                        .slice(0, 2)
+                        .toUpperCase();
+                      const isCurrent = m.id === activeMenu.id;
+
+                      return (
+                        <tr
+                          key={m.id}
+                          className="hover:bg-[#F4F5F4]/60 transition-colors"
+                        >
+                          <td className="py-4 px-6 min-w-[230px]">
+                            <div className="flex items-center gap-3.5">
+                              <div className="w-11 h-11 rounded-2xl bg-[#F4F5F4] border border-[#E6E8E7] flex items-center justify-center shrink-0 overflow-hidden font-bold text-[#151617] text-xs">
+                                {m.logo_url ? (
+                                  /* eslint-disable-next-line @next/next/no-img-element */
+                                  <img
+                                    src={m.logo_url}
+                                    alt={m.restaurant_name}
+                                    className="w-full h-full object-contain p-1 bg-white"
+                                  />
+                                ) : (
+                                  mInitials
+                                )}
+                              </div>
+                              <div className="min-w-0 space-y-0.5">
+                                <p className="text-sm font-bold text-[#151617] truncate max-w-[210px]">
+                                  {m.restaurant_name}
+                                </p>
+                                <p className="text-xs text-[#6A6D6B] truncate max-w-[210px]">
+                                  {m.tagline || mTheme.vibeLabel}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="py-4 px-5 max-w-[300px]">
+                            <div className="inline-flex items-center gap-2 bg-[#F4F5F4] border border-[#E6E8E7] px-3 py-1.5 rounded-full max-w-full">
+                              <span className="font-mono text-xs font-semibold text-[#151617] truncate">
+                                /menu/{m.slug}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyMenuLink(m.slug, m.id)
+                                }
+                                title="Copy Menu Link"
+                                aria-label={`Copy menu link for ${m.restaurant_name}`}
+                                className="p-0.5 rounded text-[#6A6D6B] hover:text-[#151617] shrink-0 cursor-pointer"
+                              >
+                                {copiedSavedId === m.id ? (
+                                  <Check
+                                    className="w-3.5 h-3.5 text-[#0F766E]"
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <Copy
+                                    className="w-3.5 h-3.5"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </button>
+                              <a
+                                href={`/menu/${m.slug}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Open Live Menu"
+                                aria-label={`Open ${m.restaurant_name} live menu`}
+                                className="p-0.5 rounded text-[#6A6D6B] hover:text-[#151617] shrink-0"
+                              >
+                                <ExternalLink
+                                  className="w-3.5 h-3.5"
+                                  aria-hidden="true"
+                                />
+                              </a>
+                            </div>
+                          </td>
+
+                          <td className="py-4 px-5">
+                            <div className="space-y-1">
+                              <span className="inline-flex px-2.5 py-0.5 rounded-full bg-[#D6E2FA]/75 text-[#151617] text-xs font-semibold">
+                                {m.sections.length} sections · {mDishCount} dishes
+                              </span>
+                              <div className="flex items-center gap-1.5 text-xs text-[#6A6D6B]">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-black/15 shrink-0"
+                                  style={{ backgroundColor: mTheme.accentBg }}
+                                />
+                                <span className="truncate">{mTheme.label}</span>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="py-4 px-5">
+                            <div className="flex items-center gap-2">
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F5E0C0] text-[#151617] font-mono text-xs font-bold">
+                                {m.scan_count}
+                              </span>
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
+                                {m.is_active ? "Live" : "Paused"}
+                              </span>
+                            </div>
+                          </td>
+
+                          <td className="py-4 px-6">
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectSavedMenu(m, true)}
+                                className={`tr-btn-press px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                                  isCurrent
+                                    ? "bg-[#212224] text-white"
+                                    : "bg-[#D6E2FA]/75 hover:bg-[#D6E2FA] text-[#151617]"
+                                }`}
+                              >
+                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>{isCurrent ? "Editing" : "Edit"}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setQrTargetMenu(m);
+                                  setQrModalOpen(true);
+                                }}
+                                className="tr-btn-press px-3 py-1.5 rounded-full bg-[#F4F5F4] hover:bg-[#EAECEB] border border-[#E6E8E7] text-[#151617] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>QR</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingId === m.id}
+                                onClick={() => void handleDeleteMenu(m)}
+                                aria-label={`Delete ${m.restaurant_name}`}
+                                className="p-2 rounded-full text-[#6A6D6B] hover:text-[#DC2626] hover:bg-rose-50 cursor-pointer"
+                              >
+                                {deletingId === m.id ? (
+                                  <Loader2
+                                    className="w-4 h-4 animate-spin"
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                )}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
       </div>
 
       {/* Menu QR Standee Export Modal */}
@@ -1499,7 +1950,10 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
           data-lenis-prevent
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#151617]/55 backdrop-blur-xs"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setQrModalOpen(false);
+            if (e.target === e.currentTarget) {
+              setQrModalOpen(false);
+              setQrTargetMenu(null);
+            }
           }}
         >
           <div className="w-full max-w-sm rounded-[30px] bg-white border border-[#E6E8E7] text-[#151617] shadow-[0_28px_72px_-24px_rgba(21,22,23,0.35)] overflow-hidden">
@@ -1509,15 +1963,18 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
                   id="menu-qr-modal-title"
                   className="font-heading text-base font-bold text-[#151617] truncate"
                 >
-                  {activeMenu.restaurant_name}
+                  {modalMenu.restaurant_name}
                 </h2>
                 <p className="font-mono text-xs text-[#6A6D6B] truncate">
-                  /menu/{cleanSlug}
+                  /menu/{modalCleanSlug}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setQrModalOpen(false)}
+                onClick={() => {
+                  setQrModalOpen(false);
+                  setQrTargetMenu(null);
+                }}
                 aria-label="Close Menu QR modal"
                 className="w-9 h-9 rounded-full bg-[#F4F5F4] hover:bg-[#EAECEB] text-[#151617] flex items-center justify-center cursor-pointer"
               >
@@ -1528,16 +1985,16 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
             <div className="p-6 flex flex-col items-center text-center gap-4">
               <div className="p-4 rounded-[24px] bg-[#F4F5F4] border border-[#E6E8E7]">
                 <QrCodePreview
-                  url={publicMenuUrl}
+                  url={modalPublicUrl}
                   color="#151617"
-                  logoUrl={activeMenu.logo_url}
+                  logoUrl={modalMenu.logo_url}
                   size={210}
                 />
               </div>
               <p className="text-xs text-[#6A6D6B] leading-relaxed">
                 Print once for tables or counter cards. Any dish, price, or Sold
                 Out edit in Menu Studio updates{" "}
-                <code className="font-mono font-semibold text-[#151617]">/menu/{cleanSlug}</code>{" "}
+                <code className="font-mono font-semibold text-[#151617]">/menu/{modalCleanSlug}</code>{" "}
                 instantly.
               </p>
 

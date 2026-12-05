@@ -2,13 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildAutoDishImageUrl,
-  buildMenuWhatsAppOrderUrl,
+  buildTailoredCustomTheme,
   detectMenuVibeAndTheme,
+  encodeMenuThemeValue,
   extractMenuJsonObject,
   formatDishPrice,
   generateMenuSlug,
   normalizeMenuDietType,
   normalizeMenuSections,
+  parseMenuThemeValue,
+  resolveEffectiveMenuTheme,
   sanitizeDishImageUrl,
 } from "./menus.ts";
 
@@ -99,13 +102,26 @@ test("normalizeMenuSections and diet/price helpers handle messy AI extraction cl
   assert.equal(normalizeMenuDietType("", "Masala Omelette"), "egg");
 });
 
-test("menu slug generation and WhatsApp ordering URL behave safely", () => {
+test("menu slug generation, tailored themes, and distinct dish art work safely", () => {
   assert.match(generateMenuSlug("menu"), /^kitchen-\d{3}$/);
   assert.match(generateMenuSlug("Noir Roastery"), /^noir-roastery-\d{3}$/);
 
-  const waUrl = buildMenuWhatsAppOrderUrl("+91 98765 43210", "Noir Roastery", "Iced Latte");
-  assert.ok(waUrl?.startsWith("https://wa.me/919876543210?text="));
-  assert.ok(waUrl?.includes("Iced%20Latte"));
+  const custom = buildTailoredCustomTheme("Malabar Pier", "coastal_ocean");
+  const encoded = encodeMenuThemeValue("coastal_ocean", custom);
+  const parsed = parseMenuThemeValue(encoded);
+  assert.equal(parsed.baseId, "coastal_ocean");
+  assert.equal(parsed.custom?.accentBg, custom.accentBg);
+  const effective = resolveEffectiveMenuTheme({
+    theme_id: parsed.baseId,
+    custom_theme: parsed.custom,
+  });
+  assert.equal(effective.accentBg, custom.accentBg);
+
+  const steakArt = buildAutoDishImageUrl("Ribeye Steak", "non_veg", "Grills");
+  const fishArt = buildAutoDishImageUrl("Grilled Salmon", "non_veg", "Coastal");
+  const dessertArt = buildAutoDishImageUrl("Tiramisu Cake", "veg", "Desserts");
+  assert.notEqual(steakArt, fishArt);
+  assert.notEqual(fishArt, dessertArt);
 });
 
 test("extractMenuJsonObject strips markdown fences, prose, trailing commas, and rejects invalid text safely", () => {

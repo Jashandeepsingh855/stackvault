@@ -2,17 +2,14 @@
 
 import { useMemo, useState } from "react";
 import {
-  MessageSquare,
   Search,
   Sparkles,
   UtensilsCrossed,
-  ArrowUpRight,
 } from "lucide-react";
 import {
-  MENU_THEMES,
   buildAutoDishImageUrl,
-  buildMenuWhatsAppOrderUrl,
   formatDishPrice,
+  resolveEffectiveMenuTheme,
   sanitizeDishImageUrl,
   type MenuDietType,
   type MenuRecord,
@@ -58,7 +55,7 @@ export function PublicMenuView({
   slug,
   embedded = false,
 }: PublicMenuViewProps) {
-  const theme = MENU_THEMES[menu.theme_id] ?? MENU_THEMES.espresso_roast;
+  const theme = resolveEffectiveMenuTheme(menu);
   const [search, setSearch] = useState("");
   const [dietFilter, setDietFilter] = useState<"all" | "veg" | "non_veg">("all");
   const [activeSectionId, setActiveSectionId] = useState<string>("all");
@@ -69,11 +66,6 @@ export function PublicMenuView({
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() ?? "")
     .join("") || "QR";
-
-  const whatsappUrl = buildMenuWhatsAppOrderUrl(
-    menu.whatsapp_number,
-    menu.restaurant_name
-  );
 
   const filteredSections = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -109,7 +101,7 @@ export function PublicMenuView({
         color: "#F4F5F4",
       }}
     >
-      {/* Top Branding Header (Logo/Monogram, Restaurant Name, Tagline, WhatsApp CTA) */}
+      {/* Top Branding Header (Logo/Monogram, Restaurant Name, Tagline) */}
       <header
         className="rounded-[24px] border p-4 sm:p-5 space-y-4"
         style={{
@@ -117,73 +109,54 @@ export function PublicMenuView({
           borderColor: theme.cardBorder,
         }}
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div
-              className="w-14 h-14 rounded-2xl border flex items-center justify-center overflow-hidden shrink-0 font-heading text-lg font-extrabold tracking-tight"
-              style={{
-                backgroundColor: menu.logo_url ? "#FFFFFF" : theme.accentBg,
-                borderColor: theme.cardBorder,
-                color: theme.accentText,
-              }}
-            >
-              {menu.logo_url ? (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
-                  src={menu.logo_url}
-                  alt={menu.restaurant_name}
-                  className="w-full h-full object-contain p-1"
-                />
-              ) : (
-                initials
-              )}
-            </div>
-
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
-                  style={{
-                    backgroundColor: theme.badgeBg,
-                    color: theme.badgeText,
-                  }}
-                >
-                  <Sparkles className="w-3 h-3" aria-hidden="true" />
-                  <span>{theme.vibeLabel}</span>
-                </span>
-                <span className="font-mono text-[10px] text-[#9A9D9B]">
-                  /menu/{slug}
-                </span>
-              </div>
-
-              <h1 className="font-heading text-xl sm:text-2xl font-bold text-white tracking-tight truncate">
-                {menu.restaurant_name}
-              </h1>
-
-              {menu.tagline && (
-                <p className="text-xs sm:text-sm text-[#A1A4A2] leading-snug">
-                  {menu.tagline}
-                </p>
-              )}
-            </div>
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div
+            className="w-14 h-14 rounded-2xl border flex items-center justify-center overflow-hidden shrink-0 font-heading text-lg font-extrabold tracking-tight"
+            style={{
+              backgroundColor: menu.logo_url ? "#FFFFFF" : theme.accentBg,
+              borderColor: theme.cardBorder,
+              color: theme.accentText,
+            }}
+          >
+            {menu.logo_url ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={menu.logo_url}
+                alt={menu.restaurant_name}
+                className="w-full h-full object-contain p-1"
+              />
+            ) : (
+              initials
+            )}
           </div>
 
-          {whatsappUrl && (
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="tr-btn-press inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-full text-xs font-bold shrink-0"
-              style={{
-                backgroundColor: theme.accentBg,
-                color: theme.accentText,
-              }}
-            >
-              <MessageSquare className="w-4 h-4" aria-hidden="true" />
-              <span>Order on WhatsApp</span>
-              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </a>
-          )}
+          <div className="min-w-0 space-y-1 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
+                style={{
+                  backgroundColor: theme.badgeBg,
+                  color: theme.badgeText,
+                }}
+              >
+                <Sparkles className="w-3 h-3" aria-hidden="true" />
+                <span>{theme.vibeLabel}</span>
+              </span>
+              <span className="font-mono text-[10px] text-[#9A9D9B]">
+                /menu/{slug}
+              </span>
+            </div>
+
+            <h1 className="font-heading text-xl sm:text-2xl font-bold text-white tracking-tight truncate">
+              {menu.restaurant_name}
+            </h1>
+
+            {menu.tagline && (
+              <p className="text-xs sm:text-sm text-[#A1A4A2] leading-snug">
+                {menu.tagline}
+              </p>
+            )}
+          </div>
         </div>
 
         {/* Search & Dietary Filter Controls */}
@@ -330,15 +303,6 @@ export function PublicMenuView({
 
               <div className="divide-y divide-white/6">
                 {section.items.map((item) => {
-                  const dishOrderUrl =
-                    item.isAvailable && menu.whatsapp_number.trim()
-                      ? buildMenuWhatsAppOrderUrl(
-                          menu.whatsapp_number,
-                          menu.restaurant_name,
-                          item.name
-                        )
-                      : null;
-
                   const fallbackThumb = buildAutoDishImageUrl(
                     item.name,
                     item.dietType,
@@ -350,7 +314,7 @@ export function PublicMenuView({
                   return (
                     <div
                       key={item.id}
-                      className={`py-3.5 first:pt-1 last:pb-1 flex items-start justify-between gap-3 ${
+                      className={`py-3.5 first:pt-1 last:pb-2 flex items-start justify-between gap-3 ${
                         item.isAvailable ? "" : "opacity-55"
                       }`}
                     >
@@ -393,25 +357,13 @@ export function PublicMenuView({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0 pt-0.5">
+                      <div className="flex items-center shrink-0 pt-0.5">
                         <span
                           className="font-mono text-sm font-bold"
                           style={{ color: theme.accentMuted }}
                         >
                           {formatDishPrice(item.price)}
                         </span>
-                        {dishOrderUrl && (
-                          <a
-                            href={dishOrderUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label={`Order ${item.name} on WhatsApp`}
-                            title={`Order ${item.name}`}
-                            className="w-8 h-8 rounded-full border border-white/10 bg-white/5 hover:bg-white/15 flex items-center justify-center text-[#F5E0C0] transition-colors"
-                          >
-                            <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                          </a>
-                        )}
                       </div>
                     </div>
                   );
@@ -422,10 +374,12 @@ export function PublicMenuView({
         </div>
       )}
 
-      <footer className="text-center pt-1 pb-0.5">
+      <footer className="text-center pt-2 pb-2">
         <p className="text-[11px] font-medium text-[#8E918F]">
           Live Digital Menu · Powered by{" "}
-          <span className="font-semibold text-[#F5E0C0]">QRNova</span>
+          <span className="font-semibold" style={{ color: theme.accentMuted }}>
+            QRNova
+          </span>
         </p>
       </footer>
     </div>
@@ -437,7 +391,7 @@ export function PublicMenuView({
 
   return (
     <main
-      className="min-h-dvh py-6 px-3 sm:px-6"
+      className="min-h-dvh py-5 pb-28 sm:py-8 sm:pb-14 px-3 sm:px-6"
       style={{ backgroundColor: theme.pageBg }}
     >
       {shell}

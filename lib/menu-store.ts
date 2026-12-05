@@ -2,11 +2,11 @@
 
 import { createClient } from "@/lib/supabase/client";
 import {
-  MENU_THEMES,
   detectMenuVibeAndTheme,
+  encodeMenuThemeValue,
   normalizeMenuSections,
+  parseMenuThemeValue,
   type MenuRecord,
-  type MenuThemeId,
   type MenuVibeId,
 } from "./menus";
 
@@ -32,9 +32,11 @@ function normalizeMenuRow(row: Record<string, unknown>): MenuRecord {
   const sections = normalizeMenuSections(row.sections);
   const name = String(row.restaurant_name ?? "").trim() || "Untitled Menu";
   const detected = detectMenuVibeAndTheme(name, sections);
-  const rawTheme = String(row.theme_id ?? "");
-  const theme_id: MenuThemeId =
-    rawTheme in MENU_THEMES ? (rawTheme as MenuThemeId) : detected.themeId;
+  const parsedTheme = parseMenuThemeValue(row.theme_id, detected.themeId);
+  const custom_theme =
+    row.custom_theme && typeof row.custom_theme === "object"
+      ? (row.custom_theme as MenuRecord["custom_theme"])
+      : parsedTheme.custom;
 
   return {
     id: String(row.id ?? ""),
@@ -44,7 +46,8 @@ function normalizeMenuRow(row: Record<string, unknown>): MenuRecord {
     tagline: String(row.tagline ?? ""),
     logo_url: typeof row.logo_url === "string" ? row.logo_url : null,
     whatsapp_number: String(row.whatsapp_number ?? ""),
-    theme_id,
+    theme_id: parsedTheme.baseId,
+    ...(custom_theme ? { custom_theme } : {}),
     detected_vibe:
       (row.detected_vibe as MenuVibeId) || detected.vibe,
     sections,
@@ -124,8 +127,8 @@ export async function saveMenuRecord(
     restaurant_name: input.restaurant_name.trim(),
     tagline: input.tagline.trim() || null,
     logo_url: input.logo_url,
-    whatsapp_number: input.whatsapp_number.trim() || null,
-    theme_id: input.theme_id,
+    whatsapp_number: null,
+    theme_id: encodeMenuThemeValue(input.theme_id, input.custom_theme),
     detected_vibe: input.detected_vibe,
     sections: input.sections,
     is_active: input.is_active,
