@@ -13,7 +13,9 @@ import {
 } from "lucide-react";
 import { normalizeDestinationUrl } from "@/lib/cards";
 import {
+  extractCandidateUrlFromInput,
   extractPlaceIdFromUrl,
+  shouldAutoResolveReviewLink,
   type ReviewLinkResolution,
 } from "@/lib/review-link";
 import { useToast } from "./ToastProvider";
@@ -45,13 +47,19 @@ export function GoogleReviewLinkField({
   );
   const [copied, setCopied] = useState(false);
 
-  const safeHref = normalizeDestinationUrl(value);
+  const extractedCandidate = extractCandidateUrlFromInput(value);
+  const safeHref = normalizeDestinationUrl(extractedCandidate);
+  const hasDirectPlaceId = Boolean(extractPlaceIdFromUrl(extractedCandidate));
 
-  async function handleConvert() {
-    const candidate = value.trim();
+  async function handleConvert(rawOverride?: string) {
+    const candidate = extractCandidateUrlFromInput(rawOverride ?? value);
     if (!candidate) {
       showToast("Paste a Google Maps business URL first.", "error");
       return;
+    }
+
+    if (candidate !== value) {
+      onChange(candidate);
     }
 
     setConverting(true);
@@ -136,6 +144,22 @@ export function GoogleReviewLinkField({
             type="url"
             required={required}
             value={value}
+            onPaste={(e) => {
+              const pasted = e.clipboardData.getData("text");
+              const candidate = extractCandidateUrlFromInput(pasted);
+              if (!candidate) return;
+              if (candidate !== pasted.trim()) {
+                e.preventDefault();
+                onChange(candidate);
+              }
+              if (
+                shouldAutoResolveReviewLink(candidate) &&
+                !extractPlaceIdFromUrl(candidate) &&
+                !converting
+              ) {
+                void handleConvert(candidate);
+              }
+            }}
             onChange={(e) => {
               const next = e.target.value;
               onChange(next);
@@ -180,16 +204,16 @@ export function GoogleReviewLinkField({
       </div>
 
       {/* Status Badge + Test Link Anchor + Subtle Copy Action */}
-      {(badge.kind !== "none" || safeHref) && (
+      {(hasDirectPlaceId || badge.kind !== "none" || safeHref) && (
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
           <div className="min-w-0">
-            {badge.kind === "ready" && (
+            {(hasDirectPlaceId || badge.kind === "ready") && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#212224] text-[#F5E0C0] text-[11px] font-bold">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>Direct Review Link Ready</span>
               </span>
             )}
-            {badge.kind === "warning" && (
+            {!hasDirectPlaceId && badge.kind === "warning" && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F5E0C0]/80 border border-[#ECD0A6] text-[#151617] text-[11px] font-semibold">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-[#B45309]" aria-hidden="true" />
                 <span>{badge.message}</span>

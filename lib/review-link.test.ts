@@ -1,14 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  extractCandidateUrlFromInput,
   extractCidFromUrl,
   extractMapsPreviewPlaceUrl,
   extractPlaceIdFromHtml,
   extractPlaceIdFromUrl,
+  extractRedirectUrlFromHtml,
   isAllowedGoogleFetchHost,
   isShortGoogleMapsUrl,
   resolveReviewLinkFromData,
   shouldAutoResolveReviewLink,
+  unwrapGoogleConsentOrContinueUrl,
 } from "./review-link.ts";
 
 test("extractPlaceIdFromUrl extracts ChIJ from query params and !1s segments", () => {
@@ -106,14 +109,48 @@ test("extractMapsPreviewPlaceUrl decodes &amp; and restricts to www.google.com/m
 test("Google Maps host checks & SSRF allowlist behave safely", () => {
   assert.equal(isShortGoogleMapsUrl("https://maps.app.goo.gl/abc123"), true);
   assert.equal(isShortGoogleMapsUrl("https://goo.gl/maps/abc123"), true);
+  assert.equal(isShortGoogleMapsUrl("https://share.google/xyz789"), true);
   assert.equal(isAllowedGoogleFetchHost("maps.app.goo.gl"), true);
+  assert.equal(isAllowedGoogleFetchHost("share.google"), true);
+  assert.equal(isAllowedGoogleFetchHost("consent.google.com"), true);
   assert.equal(isAllowedGoogleFetchHost("www.google.co.in"), true);
   assert.equal(isAllowedGoogleFetchHost("127.0.0.1"), false);
   assert.equal(isAllowedGoogleFetchHost("localhost"), false);
   assert.equal(shouldAutoResolveReviewLink("maps.app.goo.gl/xyz"), true);
+  assert.equal(shouldAutoResolveReviewLink("https://maps.google.com/?cid=123456"), true);
   assert.equal(
     shouldAutoResolveReviewLink("https://www.google.com/maps/place/Cafe"),
     true
   );
   assert.equal(shouldAutoResolveReviewLink("https://example.com/page"), false);
+});
+
+test("extractCandidateUrlFromInput, consent unwrapping, and HTML redirect fallback work cleanly", () => {
+  assert.equal(
+    extractCandidateUrlFromInput("Check out Noir Roastery!\nhttps://maps.app.goo.gl/AbCd123"),
+    "https://maps.app.goo.gl/AbCd123"
+  );
+  assert.equal(
+    extractPlaceIdFromUrl(
+      "https://www.google.com/maps/search/?api=1&query=place_id:ChIJN1t_tDeuEmsRUsoyG83frY4"
+    ),
+    "ChIJN1t_tDeuEmsRUsoyG83frY4"
+  );
+  assert.equal(
+    unwrapGoogleConsentOrContinueUrl(
+      "https://consent.google.com/m?continue=https%3A%2F%2Fwww.google.com%2Fmaps%2Fplace%2FDemo%2Fdata%3D%211sChIJN1t_tDeuEmsRUsoyG83frY4"
+    ),
+    "https://www.google.com/maps/place/Demo/data=!1sChIJN1t_tDeuEmsRUsoyG83frY4"
+  );
+  assert.equal(
+    extractRedirectUrlFromHtml(
+      '<html><head><meta http-equiv="refresh" content="0;url=https://www.google.com/maps/place/Cafe/@30.7,76.7,17z?hl=en"></head></html>',
+      "https://maps.app.goo.gl/xyz"
+    ),
+    "https://www.google.com/maps/place/Cafe/@30.7,76.7,17z?hl=en"
+  );
+  assert.equal(
+    extractMapsPreviewPlaceUrl('["\\/maps\\/preview\\/place?pb=1\\u0026hl=en"]', "https://www.google.co.in"),
+    "https://www.google.co.in/maps/preview/place?pb=1&hl=en"
+  );
 });
