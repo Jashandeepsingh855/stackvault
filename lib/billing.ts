@@ -14,6 +14,19 @@ export type PaymentStatus =
   | "overdue";
 export type DeliveryStatus = "pending" | "in_progress" | "delivered" | "completed";
 export type InvoiceDocType = "INVOICE" | "ESTIMATE" | "RECEIPT";
+export type InvoiceCurrencyCode = "INR" | "LKR" | "USD" | "EUR" | "GBP";
+
+export const INVOICE_CURRENCY_OPTIONS: {
+  code: InvoiceCurrencyCode;
+  label: string;
+  symbol: string;
+}[] = [
+  { code: "INR", label: "INR (₹)", symbol: "₹" },
+  { code: "LKR", label: "LKR", symbol: "LKR " },
+  { code: "USD", label: "USD ($)", symbol: "$" },
+  { code: "EUR", label: "EUR (€)", symbol: "€" },
+  { code: "GBP", label: "GBP (£)", symbol: "£" },
+];
 
 export interface ServiceTile {
   icon: string;
@@ -24,19 +37,26 @@ export interface BillingProfile {
   id?: string;
   user_id?: string;
   brand_name: string;
+  studio_subtitle?: string;
   tagline: string;
   logo_url: string | null;
   accent_color: string;
   contact_email: string;
   phone: string;
   website: string;
+  social_handle?: string;
   upi_id: string;
   bank_name: string;
+  account_name?: string;
   account_number: string;
   ifsc: string;
+  default_currency?: InvoiceCurrencyCode;
   default_terms: string[];
   cover_pillars: string[];
   service_tiles: ServiceTile[];
+  invoice_currency?: InvoiceCurrencyCode;
+  invoice_payment_terms?: string;
+  invoice_tax_label?: string;
 }
 
 export interface InvoiceItemInput {
@@ -81,6 +101,9 @@ export interface InvoiceRecord {
   delivery_status: DeliveryStatus;
   notes: string;
   template_id: string;
+  currency?: InvoiceCurrencyCode;
+  payment_terms?: string;
+  tax_label?: string;
   brand_snapshot?: BillingProfile;
   items?: InvoiceItemInput[];
   created_at?: string;
@@ -119,6 +142,7 @@ export const QUICK_SERVICE_PRESETS: {
   label: string;
   category: ServiceCategory;
   description: string;
+  subDescription?: string;
   quantity: number;
   unit_rate: number;
 }[] = [
@@ -126,20 +150,31 @@ export const QUICK_SERVICE_PRESETS: {
     label: "+ Website Design",
     category: "web_menu",
     description: "Website Design & Development",
+    subDescription: "Business website, responsive design and basic SEO setup",
     quantity: 1,
     unit_rate: 45000,
   },
   {
-    label: "+ Menu Design",
+    label: "+ Digital Menu (QR)",
     category: "web_menu",
-    description: "Menu Design (Print & Digital Ready)",
+    description: "Restaurant Digital Menu (QR)",
+    subDescription: "Digital menu setup with QR access and menu design",
     quantity: 1,
     unit_rate: 8000,
+  },
+  {
+    label: "+ Menu Design",
+    category: "branding",
+    description: "Menu Design",
+    subDescription: "Custom menu design (print & digital)",
+    quantity: 1,
+    unit_rate: 12000,
   },
   {
     label: "+ Video Edit",
     category: "video_editing",
     description: "Social Media Video Edit (30–60s)",
+    subDescription: "Color grade, sound mix and vertical export",
     quantity: 2,
     unit_rate: 5000,
   },
@@ -147,6 +182,7 @@ export const QUICK_SERVICE_PRESETS: {
     label: "+ NFC/QR Pack",
     category: "qr_nfc",
     description: "Dynamic QR & NFC Review Card Pack",
+    subDescription: "Custom laser standees & dynamic review link setup",
     quantity: 5,
     unit_rate: 999,
   },
@@ -154,22 +190,26 @@ export const QUICK_SERVICE_PRESETS: {
 
 export const EMPTY_BILLING_PROFILE: BillingProfile = {
   brand_name: "",
+  studio_subtitle: "STUDIO",
   tagline: "",
   logo_url: null,
-  accent_color: "#D4F408",
+  accent_color: "#1D63ED",
   contact_email: "",
   phone: "",
   website: "",
+  social_handle: "",
   upi_id: "",
   bank_name: "",
+  account_name: "",
   account_number: "",
   ifsc: "",
+  default_currency: "INR",
   default_terms: [
     "50% advance to start the project.",
     "Remaining 50% on final delivery.",
     "Revisions as per agreed scope.",
   ],
-  cover_pillars: ["Strategy", "Design", "Video", "Web", "QR / NFC"],
+  cover_pillars: ["DIGITAL", "DESIGN", "CREATIVE"],
   service_tiles: [
     { icon: "video", label: "Video Production & Editing" },
     { icon: "code", label: "Website Design & Development" },
@@ -189,16 +229,71 @@ export function mergeBillingProfile(
     ...base,
     ...snapshot,
     brand_name: base.brand_name.trim() || snapshot.brand_name || "",
+    studio_subtitle: snapshot.studio_subtitle?.trim() || base.studio_subtitle || "STUDIO",
     tagline: snapshot.tagline?.trim() || base.tagline || "",
     logo_url: snapshot.logo_url || base.logo_url || null,
-    accent_color: snapshot.accent_color || base.accent_color || "#D4F408",
+    accent_color: snapshot.accent_color || base.accent_color || "#1D63ED",
     contact_email: snapshot.contact_email?.trim() || base.contact_email || "",
     phone: snapshot.phone?.trim() || base.phone || "",
     website: snapshot.website?.trim() || base.website || "",
+    social_handle: snapshot.social_handle?.trim() || base.social_handle || "",
     upi_id: base.upi_id.trim() || snapshot.upi_id || "",
     bank_name: snapshot.bank_name?.trim() || base.bank_name || "",
+    account_name: snapshot.account_name?.trim() || base.account_name || "",
     account_number: snapshot.account_number?.trim() || base.account_number || "",
     ifsc: snapshot.ifsc?.trim() || base.ifsc || "",
+    default_currency: snapshot.default_currency || base.default_currency || "INR",
+  };
+}
+
+export function getInvoiceCurrency(
+  invoice: Pick<InvoiceRecord, "currency" | "brand_snapshot">
+): InvoiceCurrencyCode {
+  const candidate =
+    invoice.currency ||
+    invoice.brand_snapshot?.invoice_currency ||
+    invoice.brand_snapshot?.default_currency;
+  if (
+    candidate === "INR" ||
+    candidate === "LKR" ||
+    candidate === "USD" ||
+    candidate === "EUR" ||
+    candidate === "GBP"
+  ) {
+    return candidate;
+  }
+  return "INR";
+}
+
+export function getInvoicePaymentTerms(
+  invoice: Pick<InvoiceRecord, "payment_terms" | "brand_snapshot">
+): string {
+  return (
+    invoice.payment_terms?.trim() ||
+    invoice.brand_snapshot?.invoice_payment_terms?.trim() ||
+    "Net 14 Days"
+  );
+}
+
+export function getInvoiceTaxLabel(
+  invoice: Pick<InvoiceRecord, "tax_label" | "brand_snapshot">
+): string {
+  return (
+    invoice.tax_label?.trim() ||
+    invoice.brand_snapshot?.invoice_tax_label?.trim() ||
+    "Tax"
+  );
+}
+
+export function withInvoiceMetaSnapshot(
+  invoice: Pick<InvoiceRecord, "currency" | "payment_terms" | "tax_label">,
+  profile: BillingProfile
+): BillingProfile {
+  return {
+    ...profile,
+    invoice_currency: invoice.currency ?? profile.default_currency ?? "INR",
+    invoice_payment_terms: invoice.payment_terms ?? "Net 14 Days",
+    invoice_tax_label: invoice.tax_label ?? "Tax",
   };
 }
 
@@ -213,7 +308,7 @@ export function createEmptyInvoice(
   invoiceNumber = "INV-2026-101"
 ): InvoiceRecord {
   const today = new Date();
-  const due = new Date(today.getTime() + 7 * 86400_000);
+  const due = new Date(today.getTime() + 14 * 86400_000);
   const yyyy = today.getFullYear();
   const mm = String(today.getMonth() + 1).padStart(2, "0");
   const dd = String(today.getDate()).padStart(2, "0");
@@ -248,7 +343,10 @@ export function createEmptyInvoice(
     payment_status: "unpaid",
     delivery_status: "pending",
     notes: "",
-    template_id: "trifold-agency",
+    template_id: "official-studio",
+    currency: defaultProfile?.default_currency ?? "INR",
+    payment_terms: "Net 14 Days",
+    tax_label: "Tax",
     brand_snapshot: defaultProfile ?? EMPTY_BILLING_PROFILE,
     items: [
       {
@@ -258,6 +356,7 @@ export function createEmptyInvoice(
         quantity: 1,
         unit_rate: 0,
         line_total: 0,
+        metadata_json: {},
       },
     ],
   };
@@ -381,6 +480,8 @@ export function buildWhatsAppSummary(
   profile: BillingProfile
 ): string {
   const brand = profile.brand_name.trim() || "Billing Team";
+  const currency = getInvoiceCurrency(invoice);
+  const fmt = (val: number) => formatInvoiceMoney(val, currency);
   const lines = [
     `*${invoice.doc_type} ${invoice.invoice_number}* — ${brand}`,
     `Client: ${invoice.client_name || "Client"}`,
@@ -402,18 +503,18 @@ export function buildWhatsAppSummary(
     lines.push("", "*Services:*");
     validItems.forEach((item, idx) => {
       lines.push(
-        `${idx + 1}. ${item.description || "Service"} (${item.quantity} × ${formatInr(
+        `${idx + 1}. ${item.description || "Service"} (${item.quantity} × ${fmt(
           item.unit_rate
-        )}) = ${formatInr(item.line_total)}`
+        )}) = ${fmt(item.line_total)}`
       );
     });
   }
 
   lines.push(
     "",
-    `Total Amount: *${formatInr(invoice.total_amount)}*`,
-    `Advance / Paid: ${formatInr(invoice.advance_amount)}`,
-    `Balance Due: *${formatInr(invoice.balance_due)}* (${PAYMENT_STATUS_LABELS[invoice.payment_status]})`
+    `Total Amount: *${fmt(invoice.total_amount)}*`,
+    `Advance / Paid: ${fmt(invoice.advance_amount)}`,
+    `Balance Due: *${fmt(invoice.balance_due)}* (${PAYMENT_STATUS_LABELS[invoice.payment_status]})`
   );
 
   if (profile.upi_id.trim() && invoice.balance_due > 0) {
@@ -579,6 +680,28 @@ export function formatInr(amount: number, withSymbol = true): string {
     maximumFractionDigits: 2,
   }).format(safe);
   return withSymbol ? `₹${formatted}` : formatted;
+}
+
+export function formatInvoiceMoney(
+  amount: number,
+  currency: string = "INR",
+  withSymbol = true
+): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const code = currency.toUpperCase();
+  if (code === "INR") {
+    return formatInr(safe, withSymbol);
+  }
+  const locale = code === "GBP" ? "en-GB" : "en-US";
+  const formatted = new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 2,
+  }).format(safe);
+  if (!withSymbol) return formatted;
+  if (code === "LKR") return `LKR ${formatted}`;
+  if (code === "USD") return `$${formatted}`;
+  if (code === "EUR") return `€${formatted}`;
+  if (code === "GBP") return `£${formatted}`;
+  return `${code} ${formatted}`;
 }
 
 export function formatInvoiceDate(isoDate: string): string {

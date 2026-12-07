@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import {
   EMPTY_BILLING_PROFILE,
+  INVOICE_CURRENCY_OPTIONS,
   PAYMENT_STATUS_LABELS,
   QUICK_SERVICE_PRESETS,
   buildWhatsAppSummary,
@@ -31,11 +32,14 @@ import {
   computePaymentSummary,
   createEmptyInvoice,
   derivePrimaryServiceCategory,
-  formatInr,
+  formatInvoiceMoney,
   generateInvoiceNumber,
+  getInvoiceCurrency,
   inferServiceCategory,
   mergeBillingProfile,
+  withInvoiceMetaSnapshot,
   type BillingProfile,
+  type InvoiceCurrencyCode,
   type InvoiceDocType,
   type InvoiceItemInput,
   type InvoiceRecord,
@@ -65,7 +69,7 @@ interface InvoiceStudioClientProps {
 type EditorTab = "client" | "items" | "brand";
 type UpiQrMode = "balance" | "half_advance" | "custom";
 
-const ACCENT_PRESETS = ["#212224", "#C2410C", "#0F766E", "#D9C096"] as const;
+const ACCENT_PRESETS = ["#1D63ED", "#212224", "#C2410C", "#0F766E", "#D9C096"] as const;
 
 export function InvoiceStudioClient({
   userId,
@@ -171,6 +175,11 @@ export function InvoiceStudioClient({
     [computedItems]
   );
 
+  const activeCurrency = getInvoiceCurrency(invoice);
+  const currencySymbol =
+    INVOICE_CURRENCY_OPTIONS.find((c) => c.code === activeCurrency)?.symbol.trim() ||
+    activeCurrency;
+
   const liveInvoice: InvoiceRecord = useMemo(
     () => ({
       ...invoice,
@@ -178,7 +187,7 @@ export function InvoiceStudioClient({
       ...paymentSummary,
       status: paymentSummary.payment_status,
       primary_service_category: primaryCategory,
-      brand_snapshot: profile,
+      brand_snapshot: withInvoiceMetaSnapshot(invoice, profile),
       items: computedItems,
     }),
     [invoice, totals, paymentSummary, primaryCategory, profile, computedItems]
@@ -209,6 +218,9 @@ export function InvoiceStudioClient({
         quantity: preset.quantity,
         unit_rate: preset.unit_rate,
         line_total: computeLineTotal(preset.quantity, preset.unit_rate),
+        metadata_json: preset.subDescription
+          ? { sub_description: preset.subDescription }
+          : {},
       };
       return emptyOnly ? [next] : [...prev, next];
     });
@@ -608,7 +620,52 @@ export function InvoiceStudioClient({
 
                       <div className="space-y-1.5">
                         <label className="block text-xs font-semibold text-[#151617]">
-                          Project Title
+                          Currency
+                        </label>
+                        <select
+                          value={activeCurrency}
+                          onChange={(e) =>
+                            setInvoice((p) => ({
+                              ...p,
+                              currency: e.target.value as InvoiceCurrencyCode,
+                            }))
+                          }
+                          className="w-full px-3.5 py-2.5 rounded-2xl border border-[#E6E8E7] bg-[#F4F5F4] text-xs font-semibold text-[#151617]"
+                        >
+                          {INVOICE_CURRENCY_OPTIONS.map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-[#151617]">
+                          Payment Terms
+                        </label>
+                        <input
+                          type="text"
+                          list="invoice-payment-terms-presets"
+                          value={invoice.payment_terms ?? "Net 14 Days"}
+                          onChange={(e) =>
+                            setInvoice((p) => ({ ...p, payment_terms: e.target.value }))
+                          }
+                          placeholder="Net 14 Days"
+                          className="w-full px-3.5 py-2.5 rounded-2xl border border-[#E6E8E7] bg-[#F4F5F4] focus:bg-white focus:border-[#151617] focus:outline-none text-xs text-[#151617]"
+                        />
+                        <datalist id="invoice-payment-terms-presets">
+                          <option value="Net 14 Days" />
+                          <option value="Net 7 Days" />
+                          <option value="Net 30 Days" />
+                          <option value="Due on Receipt" />
+                          <option value="50% Advance / 50% Final" />
+                        </datalist>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-[#151617]">
+                          Cover Subtitle / Project Title
                         </label>
                         <input
                           type="text"
@@ -616,7 +673,7 @@ export function InvoiceStudioClient({
                           onChange={(e) =>
                             setInvoice((p) => ({ ...p, project_title: e.target.value }))
                           }
-                          placeholder="e.g. Website, Menu & NFC Package"
+                          placeholder="Project Billing & Summary"
                           className="w-full px-3.5 py-2.5 rounded-2xl border border-[#E6E8E7] bg-[#F4F5F4] focus:bg-white focus:border-[#151617] focus:outline-none text-xs text-[#151617]"
                         />
                       </div>
@@ -727,7 +784,7 @@ export function InvoiceStudioClient({
                             key={idx}
                             className="grid grid-cols-12 gap-2 items-end sm:items-center p-3 rounded-2xl bg-[#F4F5F4] border border-[#E6E8E7]"
                           >
-                            <div className="col-span-12 sm:col-span-7">
+                            <div className="col-span-12 sm:col-span-6 space-y-1.5">
                               <input
                                 type="text"
                                 value={item.description}
@@ -741,8 +798,22 @@ export function InvoiceStudioClient({
                                     ),
                                   });
                                 }}
-                                placeholder="Service description (e.g. Menu Design, Reel Edit, NFC Card)"
-                                className="w-full px-3 py-2 rounded-xl border border-[#E6E8E7] bg-white text-xs text-[#151617]"
+                                placeholder="Item title (e.g. Website Design & Development)"
+                                className="w-full px-3 py-2 rounded-xl border border-[#E6E8E7] bg-white text-xs font-semibold text-[#151617]"
+                              />
+                              <input
+                                type="text"
+                                value={item.metadata_json?.sub_description ?? ""}
+                                onChange={(e) =>
+                                  updateItem(idx, {
+                                    metadata_json: {
+                                      ...(item.metadata_json ?? {}),
+                                      sub_description: e.target.value,
+                                    },
+                                  })
+                                }
+                                placeholder="Short deliverable details (optional subtitle under title)"
+                                className="w-full px-3 py-1.5 rounded-xl border border-[#E6E8E7] bg-white/80 text-[11px] text-[#6A6D6B] focus:bg-white focus:text-[#151617] focus:outline-none"
                               />
                             </div>
 
@@ -767,13 +838,13 @@ export function InvoiceStudioClient({
 
                             <div className="col-span-5 sm:col-span-2">
                               <span className="sm:hidden block text-[10px] font-semibold text-[#6A6D6B] mb-0.5">
-                                Rate (₹)
+                                Rate ({currencySymbol})
                               </span>
                               <input
                                 type="number"
                                 min={0}
                                 step="1"
-                                aria-label="Unit rate INR"
+                                aria-label={`Unit rate ${activeCurrency}`}
                                 value={item.unit_rate}
                                 onChange={(e) =>
                                   updateItem(idx, {
@@ -784,8 +855,8 @@ export function InvoiceStudioClient({
                               />
                             </div>
 
-                            <div className="col-span-3 sm:col-span-1 text-right font-mono text-xs font-bold text-[#151617] py-2 sm:py-0 truncate">
-                              {formatInr(item.line_total)}
+                            <div className="col-span-3 sm:col-span-2 text-right font-mono text-xs font-bold text-[#151617] py-2 sm:py-0 whitespace-nowrap">
+                              {formatInvoiceMoney(item.line_total, activeCurrency)}
                             </div>
 
                             <div className="col-span-1 text-right py-1.5 sm:py-0">
@@ -838,17 +909,33 @@ export function InvoiceStudioClient({
                               className="rounded border-[#E6E8E7]"
                             />
                             <span className="font-semibold text-[#151617]">
-                              Apply GST
+                              Apply Tax / GST
                             </span>
                           </label>
 
                           {invoice.gst_enabled && (
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[#6A6D6B]">Rate %</span>
+                            <div className="flex items-center gap-2">
+                              <select
+                                aria-label="Tax Label"
+                                value={invoice.tax_label ?? "Tax"}
+                                onChange={(e) =>
+                                  setInvoice((p) => ({
+                                    ...p,
+                                    tax_label: e.target.value,
+                                  }))
+                                }
+                                className="px-2.5 py-1 rounded-full border border-[#E6E8E7] bg-white text-xs font-semibold text-[#151617]"
+                              >
+                                <option value="Tax">Tax</option>
+                                <option value="GST">GST</option>
+                                <option value="VAT">VAT</option>
+                              </select>
+                              <span className="text-[#6A6D6B]">%</span>
                               <input
                                 type="number"
                                 min={0}
                                 max={28}
+                                aria-label="Tax Rate Percent"
                                 value={invoice.gst_rate}
                                 onChange={(e) =>
                                   setInvoice((p) => ({
@@ -862,7 +949,7 @@ export function InvoiceStudioClient({
                           )}
 
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[#6A6D6B]">Discount (₹)</span>
+                            <span className="text-[#6A6D6B]">Discount ({currencySymbol})</span>
                             <input
                               type="number"
                               min={0}
@@ -883,7 +970,7 @@ export function InvoiceStudioClient({
                       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 p-4 rounded-[24px] bg-[#EAECEB]">
                         <div className="space-y-1">
                           <label className="block text-[11px] font-semibold text-[#151617]">
-                            Advance / Paid (₹)
+                            Advance / Paid ({currencySymbol})
                           </label>
                           <input
                             type="number"
@@ -928,12 +1015,12 @@ export function InvoiceStudioClient({
                             className="w-full px-3 py-2 rounded-2xl border border-[#E6E8E7] bg-white text-xs font-semibold text-[#151617]"
                           >
                             <option value="balance">
-                              Balance Due ({formatInr(liveInvoice.balance_due)})
+                              Balance Due ({formatInvoiceMoney(liveInvoice.balance_due, activeCurrency)})
                             </option>
                             <option value="half_advance">
-                              50% Advance ({formatInr(liveInvoice.total_amount * 0.5)})
+                              50% Advance ({formatInvoiceMoney(liveInvoice.total_amount * 0.5, activeCurrency)})
                             </option>
-                            <option value="custom">Custom Request ₹</option>
+                            <option value="custom">Custom Request</option>
                           </select>
                         </div>
 
@@ -941,7 +1028,7 @@ export function InvoiceStudioClient({
                           {upiQrMode === "custom" ? (
                             <>
                               <label className="block text-[11px] font-semibold text-[#151617]">
-                                Custom UPI QR (₹)
+                                Custom UPI QR ({currencySymbol})
                               </label>
                               <input
                                 type="number"
@@ -959,7 +1046,7 @@ export function InvoiceStudioClient({
                                 Remaining Balance Due
                               </span>
                               <div className="px-3 py-2 rounded-2xl bg-[#D6E2FA] font-mono text-xs font-bold text-[#151617]">
-                                {formatInr(liveInvoice.balance_due)}
+                                {formatInvoiceMoney(liveInvoice.balance_due, activeCurrency)}
                               </div>
                             </>
                           )}
@@ -985,7 +1072,7 @@ export function InvoiceStudioClient({
 
                   {activeTab === "brand" && (
                     <div className="space-y-5">
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-[#151617]">
                             Your Brand / Studio Name
@@ -996,14 +1083,32 @@ export function InvoiceStudioClient({
                             onChange={(e) =>
                               setProfile((p) => ({ ...p, brand_name: e.target.value }))
                             }
-                            placeholder="e.g. Studio North"
+                            placeholder="e.g. heyvybe"
                             className="w-full px-3.5 py-2.5 rounded-2xl border border-[#E6E8E7] bg-[#F4F5F4] text-xs text-[#151617]"
                           />
                         </div>
 
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-[#151617]">
-                            Tagline
+                            Logo Subtitle
+                          </label>
+                          <input
+                            type="text"
+                            value={profile.studio_subtitle ?? "STUDIO"}
+                            onChange={(e) =>
+                              setProfile((p) => ({
+                                ...p,
+                                studio_subtitle: e.target.value,
+                              }))
+                            }
+                            placeholder="STUDIO"
+                            className="w-full px-3.5 py-2.5 rounded-2xl border border-[#E6E8E7] bg-[#F4F5F4] text-xs uppercase text-[#151617]"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-[#151617]">
+                            Cover Description / Tagline
                           </label>
                           <input
                             type="text"
@@ -1011,7 +1116,7 @@ export function InvoiceStudioClient({
                             onChange={(e) =>
                               setProfile((p) => ({ ...p, tagline: e.target.value }))
                             }
-                            placeholder="e.g. CREATIVE AGENCY"
+                            placeholder="Creative Studio for Digital, Design & Media."
                             className="w-full px-3.5 py-2.5 rounded-2xl border border-[#E6E8E7] bg-[#F4F5F4] text-xs text-[#151617]"
                           />
                         </div>
@@ -1100,24 +1205,27 @@ export function InvoiceStudioClient({
                         </div>
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-[#151617]">
-                            Website
+                            Instagram / Handle
                           </label>
                           <input
                             type="text"
-                            value={profile.website}
+                            value={profile.social_handle ?? ""}
                             onChange={(e) =>
-                              setProfile((p) => ({ ...p, website: e.target.value }))
+                              setProfile((p) => ({
+                                ...p,
+                                social_handle: e.target.value,
+                              }))
                             }
-                            placeholder="www.yourstudio.com"
+                            placeholder="@yourstudio"
                             className="w-full px-3.5 py-2.5 rounded-2xl border border-[#E6E8E7] bg-[#F4F5F4] text-xs"
                           />
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4">
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-[#151617]">
-                            UPI ID (Enables Live UPI QR)
+                            UPI ID (Optional QR)
                           </label>
                           <input
                             type="text"
@@ -1139,7 +1247,21 @@ export function InvoiceStudioClient({
                             onChange={(e) =>
                               setProfile((p) => ({ ...p, bank_name: e.target.value }))
                             }
-                            placeholder="Bank Name"
+                            placeholder="Sampath Bank"
+                            className="w-full px-3.5 py-2.5 rounded-2xl border border-[#E6E8E7] bg-[#F4F5F4] text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-[#151617]">
+                            Account Holder Name
+                          </label>
+                          <input
+                            type="text"
+                            value={profile.account_name ?? ""}
+                            onChange={(e) =>
+                              setProfile((p) => ({ ...p, account_name: e.target.value }))
+                            }
+                            placeholder="Studio Account Name"
                             className="w-full px-3.5 py-2.5 rounded-2xl border border-[#E6E8E7] bg-[#F4F5F4] text-xs"
                           />
                         </div>
@@ -1156,13 +1278,13 @@ export function InvoiceStudioClient({
                                 account_number: e.target.value,
                               }))
                             }
-                            placeholder="0000 0000 0000"
+                            placeholder="1234 5678 9012"
                             className="w-full px-3.5 py-2.5 rounded-2xl border border-[#E6E8E7] bg-[#F4F5F4] font-mono text-xs"
                           />
                         </div>
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-[#151617]">
-                            IFSC Code
+                            IFSC / Swift (Optional)
                           </label>
                           <input
                             type="text"

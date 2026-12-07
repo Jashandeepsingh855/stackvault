@@ -19,8 +19,10 @@ import {
 import {
   DELIVERY_STATUS_LABELS,
   buildUpiPaymentUri,
-  formatInr,
   formatInvoiceDate,
+  formatInvoiceMoney,
+  getInvoiceCurrency,
+  getInvoiceTaxLabel,
 } from "@/lib/billing";
 import { QrCodePreview } from "@/components/QrCodePreview";
 import type { InvoiceTemplateProps } from "./types";
@@ -105,6 +107,8 @@ export function TrifoldAgencyTemplate({
   pdfMode = false,
 }: InvoiceTemplateProps) {
   const accent = profile.accent_color || "#D4F408";
+  const currency = getInvoiceCurrency(invoice);
+  const taxLabel = getInvoiceTaxLabel(invoice);
   const docLabel =
     invoice.doc_type === "ESTIMATE"
       ? "Estimate"
@@ -367,10 +371,10 @@ export function TrifoldAgencyTemplate({
                     Qty
                   </th>
                   <th className={`text-right ${pdfMode ? "py-3 px-3.5 w-28" : "py-2 px-2.5 print:py-3 print:px-3.5 w-20 print:w-28"}`}>
-                    Rate (INR)
+                    Rate ({currency})
                   </th>
                   <th className={`text-right rounded-r-md ${pdfMode ? "py-3 px-3.5 w-32" : "py-2 px-2.5 print:py-3 print:px-3.5 w-24 print:w-32"}`}>
-                    Amount (INR)
+                    Amount ({currency})
                   </th>
                 </tr>
               </thead>
@@ -387,10 +391,10 @@ export function TrifoldAgencyTemplate({
                       {item.quantity}
                     </td>
                     <td className={`text-right font-mono text-slate-700 ${pdfMode ? "py-3 px-3.5" : "py-2 px-2.5 print:py-3 print:px-3.5"}`}>
-                      {formatInr(item.unit_rate, false)}
+                      {formatInvoiceMoney(item.unit_rate, currency, false)}
                     </td>
                     <td className={`text-right font-mono font-semibold text-slate-900 ${pdfMode ? "py-3 px-3.5" : "py-2 px-2.5 print:py-3 print:px-3.5"}`}>
-                      {formatInr(item.line_total, false)}
+                      {formatInvoiceMoney(item.line_total, currency, false)}
                     </td>
                   </tr>
                 ))}
@@ -403,22 +407,22 @@ export function TrifoldAgencyTemplate({
             <div className={`${pdfMode ? "w-72" : "w-full sm:w-60 print:w-72"} flex items-center justify-between text-slate-600`}>
               <span>Subtotal</span>
               <span className="font-mono font-semibold text-slate-900">
-                {formatInr(invoice.subtotal)}
+                {formatInvoiceMoney(invoice.subtotal, currency)}
               </span>
             </div>
             {invoice.discount_amount > 0 && (
               <div className={`${pdfMode ? "w-72" : "w-full sm:w-60 print:w-72"} flex items-center justify-between text-slate-600`}>
                 <span>Discount</span>
                 <span className="font-mono font-semibold text-emerald-700">
-                  −{formatInr(invoice.discount_amount)}
+                  −{formatInvoiceMoney(invoice.discount_amount, currency)}
                 </span>
               </div>
             )}
             {invoice.gst_enabled && (
               <div className={`${pdfMode ? "w-72" : "w-full sm:w-60 print:w-72"} flex items-center justify-between text-slate-600`}>
-                <span>GST ({invoice.gst_rate}%)</span>
+                <span>{taxLabel} ({invoice.gst_rate}%)</span>
                 <span className="font-mono font-semibold text-slate-900">
-                  {formatInr(invoice.tax_amount)}
+                  {formatInvoiceMoney(invoice.tax_amount, currency)}
                 </span>
               </div>
             )}
@@ -430,7 +434,7 @@ export function TrifoldAgencyTemplate({
                 className={`font-mono font-bold text-slate-950 ${pdfMode ? "px-5 py-2 text-lg" : "px-3.5 py-1.5 print:px-5 print:py-2 text-sm print:text-lg"}`}
                 style={{ backgroundColor: accent }}
               >
-                {formatInr(invoice.total_amount)}
+                {formatInvoiceMoney(invoice.total_amount, currency)}
               </span>
             </div>
 
@@ -439,13 +443,13 @@ export function TrifoldAgencyTemplate({
                 <div className="flex items-center justify-between text-emerald-700 font-medium">
                   <span>Advance / Paid</span>
                   <span className="font-mono font-semibold">
-                    −{formatInr(invoice.advance_amount)}
+                    −{formatInvoiceMoney(invoice.advance_amount, currency)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-slate-900 font-bold border-t border-slate-300 pt-1">
                   <span>Balance Due</span>
                   <span className="font-mono">
-                    {formatInr(invoice.balance_due)}
+                    {formatInvoiceMoney(invoice.balance_due, currency)}
                   </span>
                 </div>
               </div>
@@ -470,7 +474,7 @@ export function TrifoldAgencyTemplate({
                       <p className="font-heading text-[10px] font-bold">
                         PAID IN FULL
                       </p>
-                      <p className="font-mono text-[9px]">₹0 Balance</p>
+                      <p className="font-mono text-[9px]">0 Balance</p>
                     </div>
                   </div>
                 ) : upiUri ? (
@@ -484,7 +488,7 @@ export function TrifoldAgencyTemplate({
                       showLogo={false}
                     />
                     <span className="mt-1 font-mono text-[8px] font-bold text-slate-700">
-                      Pay {formatInr(activePayAmount)}
+                      Pay {formatInvoiceMoney(activePayAmount, currency)}
                     </span>
                   </div>
                 ) : null}

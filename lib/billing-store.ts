@@ -5,6 +5,10 @@ import {
   EMPTY_BILLING_PROFILE,
   computePaymentSummary,
   derivePrimaryServiceCategory,
+  getInvoiceCurrency,
+  getInvoicePaymentTerms,
+  getInvoiceTaxLabel,
+  withInvoiceMetaSnapshot,
   type BillingProfile,
   type DeliveryStatus,
   type InvoiceItemInput,
@@ -91,6 +95,11 @@ function normalizeInvoiceRow(row: Record<string, unknown>): InvoiceRecord {
     (row.primary_service_category as InvoiceRecord["primary_service_category"]) ||
     derivePrimaryServiceCategory(items);
 
+  const snapshot =
+    row.brand_snapshot && typeof row.brand_snapshot === "object"
+      ? (row.brand_snapshot as BillingProfile)
+      : undefined;
+
   return {
     ...(row as unknown as InvoiceRecord),
     due_date: (row.due_date as string) ?? "",
@@ -103,6 +112,19 @@ function normalizeInvoiceRow(row: Record<string, unknown>): InvoiceRecord {
     linked_card_slug: (row.linked_card_slug as string) ?? "",
     notes: (row.notes as string) ?? "",
     payment_reference: (row.payment_reference as string) ?? "",
+    template_id: (row.template_id as string) || "official-studio",
+    currency: getInvoiceCurrency({
+      currency: row.currency as InvoiceRecord["currency"],
+      brand_snapshot: snapshot,
+    }),
+    payment_terms: getInvoicePaymentTerms({
+      payment_terms: row.payment_terms as string | undefined,
+      brand_snapshot: snapshot,
+    }),
+    tax_label: getInvoiceTaxLabel({
+      tax_label: row.tax_label as string | undefined,
+      brand_snapshot: snapshot,
+    }),
     primary_service_category: primaryCat,
     advance_amount: summary.advance_amount,
     balance_due:
@@ -136,9 +158,15 @@ export async function loadBillingProfile(userId: string): Promise<{
       return { profile: readLocalProfile(userId), source: "supabase" };
     }
 
+    const local = readLocalProfile(userId);
     const profile: BillingProfile = {
       ...EMPTY_BILLING_PROFILE,
+      ...local,
       ...data,
+      studio_subtitle: local.studio_subtitle || EMPTY_BILLING_PROFILE.studio_subtitle,
+      social_handle: local.social_handle || "",
+      account_name: local.account_name || "",
+      default_currency: local.default_currency || EMPTY_BILLING_PROFILE.default_currency,
       default_terms: Array.isArray(data.default_terms)
         ? data.default_terms
         : EMPTY_BILLING_PROFILE.default_terms,
@@ -168,7 +196,7 @@ export async function saveBillingProfile(
       brand_name: profile.brand_name,
       tagline: profile.tagline,
       logo_url: profile.logo_url,
-      accent_color: profile.accent_color || "#D4F408",
+      accent_color: profile.accent_color || "#1D63ED",
       contact_email: profile.contact_email,
       phone: profile.phone,
       website: profile.website,
@@ -194,8 +222,20 @@ export async function saveBillingProfile(
       throw error;
     }
 
+    const savedProfile: BillingProfile = {
+      ...EMPTY_BILLING_PROFILE,
+      ...data,
+      studio_subtitle:
+        profile.studio_subtitle?.trim() || EMPTY_BILLING_PROFILE.studio_subtitle,
+      social_handle: profile.social_handle?.trim() || "",
+      account_name: profile.account_name?.trim() || "",
+      default_currency:
+        profile.default_currency || EMPTY_BILLING_PROFILE.default_currency,
+    };
+    writeLocalProfile(userId, savedProfile);
+
     return {
-      profile: { ...EMPTY_BILLING_PROFILE, ...data },
+      profile: savedProfile,
       source: "supabase",
     };
   } catch (err) {
@@ -323,8 +363,11 @@ export async function saveInvoice(
       payment_status: invoice.payment_status,
       delivery_status: invoice.delivery_status,
       notes: invoice.notes.trim() || null,
-      template_id: invoice.template_id || "trifold-agency",
-      brand_snapshot: invoice.brand_snapshot ?? EMPTY_BILLING_PROFILE,
+      template_id: invoice.template_id || "official-studio",
+      brand_snapshot: withInvoiceMetaSnapshot(
+        invoice,
+        invoice.brand_snapshot ?? EMPTY_BILLING_PROFILE
+      ),
     };
 
     let savedRow: Record<string, unknown>;

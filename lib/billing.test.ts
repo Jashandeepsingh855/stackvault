@@ -9,8 +9,13 @@ import {
   buildUpiPaymentUri,
   computeMonthlySalesBreakdown,
   formatInr,
+  formatInvoiceMoney,
   formatInvoiceDate,
   createEmptyInvoice,
+  getInvoiceCurrency,
+  getInvoicePaymentTerms,
+  getInvoiceTaxLabel,
+  withInvoiceMetaSnapshot,
   inferServiceCategory,
   mergeBillingProfile,
   EMPTY_BILLING_PROFILE,
@@ -161,5 +166,22 @@ test("mergeBillingProfile keeps saved default upi_id when invoice snapshot has n
 
 test("formatInr and formatInvoiceDate format cleanly", () => {
   assert.equal(formatInr(74340), "₹74,340");
+  assert.equal(formatInvoiceMoney(150000, "LKR"), "LKR 150,000");
+  assert.equal(formatInvoiceMoney(2400, "USD"), "$2,400");
   assert.equal(formatInvoiceDate("2026-12-02"), "02 Dec 2026");
+});
+
+test("official invoice metadata round-trips cleanly via brand_snapshot", () => {
+  const base = createEmptyInvoice(EMPTY_BILLING_PROFILE, "INV-2026-888");
+  assert.equal(base.template_id, "official-studio");
+  const inv = {
+    ...base,
+    currency: "LKR" as const,
+    payment_terms: "Net 14 Days",
+    tax_label: "Tax",
+  };
+  const snapshot = withInvoiceMetaSnapshot(inv, EMPTY_BILLING_PROFILE);
+  assert.equal(getInvoiceCurrency({ brand_snapshot: snapshot }), "LKR");
+  assert.equal(getInvoicePaymentTerms({ brand_snapshot: snapshot }), "Net 14 Days");
+  assert.equal(getInvoiceTaxLabel({ brand_snapshot: snapshot }), "Tax");
 });

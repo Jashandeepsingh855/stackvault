@@ -37,7 +37,9 @@ import {
   computePaymentSummary,
   computeServicePendingSummary,
   formatInr,
+  formatInvoiceMoney,
   formatInvoiceDate,
+  getInvoiceCurrency,
   mergeBillingProfile,
   type BillingProfile,
   type DeliveryStatus,
@@ -871,10 +873,10 @@ export function BillsListClient({
                               Total / Paid
                             </span>
                             <p className="font-mono text-xs font-bold text-[#151617]">
-                              {formatInr(inv.total_amount)}
+                              {formatInvoiceMoney(inv.total_amount, getInvoiceCurrency(inv))}
                             </p>
                             <p className="font-mono text-[11px] font-semibold text-[#151617]/80">
-                              Paid {formatInr(inv.advance_amount)}
+                              Paid {formatInvoiceMoney(inv.advance_amount, getInvoiceCurrency(inv))}
                             </p>
                           </div>
                           <div className="p-3 rounded-2xl bg-[#D6E2FA] space-y-0.5">
@@ -883,8 +885,8 @@ export function BillsListClient({
                             </span>
                             <p className="font-mono text-sm font-bold text-[#151617]">
                               {inv.balance_due > 0
-                                ? formatInr(inv.balance_due)
-                                : "₹0 Settled"}
+                                ? formatInvoiceMoney(inv.balance_due, getInvoiceCurrency(inv))
+                                : "Settled"}
                             </p>
                           </div>
                         </div>
@@ -1039,10 +1041,10 @@ export function BillsListClient({
                         </div>
                         <div className="text-right">
                           <span className="font-bold text-[#151617] block">
-                            {formatInr(inv.total_amount)}
+                            {formatInvoiceMoney(inv.total_amount, getInvoiceCurrency(inv))}
                           </span>
                           <span className="text-[10px] text-[#6A6D6B] font-semibold">
-                            Due: {formatInr(inv.balance_due)}
+                            Due: {formatInvoiceMoney(inv.balance_due, getInvoiceCurrency(inv))}
                           </span>
                         </div>
                       </div>
@@ -1154,12 +1156,12 @@ export function BillsListClient({
                           </td>
                           <td className="py-4 px-5 text-right whitespace-nowrap">
                             <p className="font-mono text-xs font-bold text-[#151617]">
-                              {formatInr(inv.total_amount)}
+                              {formatInvoiceMoney(inv.total_amount, getInvoiceCurrency(inv))}
                             </p>
                             <p className="text-[10px] text-[#6A6D6B] font-mono">
-                              Paid {formatInr(inv.advance_amount)} · Due{" "}
+                              Paid {formatInvoiceMoney(inv.advance_amount, getInvoiceCurrency(inv))} · Due{" "}
                               <strong className="text-[#151617]">
-                                {formatInr(inv.balance_due)}
+                                {formatInvoiceMoney(inv.balance_due, getInvoiceCurrency(inv))}
                               </strong>
                             </p>
                           </td>
@@ -1510,7 +1512,10 @@ export function BillsListClient({
                     Total Billed
                   </span>
                   <span className="font-mono text-sm font-bold text-[#151617]">
-                    {formatInr(upiModalInvoice.total_amount)}
+                    {formatInvoiceMoney(
+                      upiModalInvoice.total_amount,
+                      getInvoiceCurrency(upiModalInvoice)
+                    )}
                   </span>
                 </div>
                 <div className="p-3 rounded-2xl bg-[#D6E2FA]">
@@ -1518,7 +1523,10 @@ export function BillsListClient({
                     Balance Due
                   </span>
                   <span className="font-mono text-sm font-bold text-[#151617]">
-                    {formatInr(upiModalInvoice.balance_due)}
+                    {formatInvoiceMoney(
+                      upiModalInvoice.balance_due,
+                      getInvoiceCurrency(upiModalInvoice)
+                    )}
                   </span>
                 </div>
               </div>
@@ -1526,7 +1534,7 @@ export function BillsListClient({
               {upiModalInvoice.balance_due <= 0 ? (
                 <div className="p-5 rounded-2xl bg-white border border-[#E6E8E7] text-[#0F766E] font-bold flex items-center justify-center gap-2">
                   <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
-                  <span>Fully Paid — ₹0 Balance Due</span>
+                  <span>Fully Paid — 0 Balance Due</span>
                 </div>
               ) : upiModalUri ? (
                 <div className="flex flex-col items-center gap-3 p-5 rounded-[24px] bg-white border border-[#E6E8E7]">
@@ -1540,7 +1548,11 @@ export function BillsListClient({
                   />
                   <div className="text-center space-y-1">
                     <p className="font-heading text-sm font-bold text-[#151617]">
-                      Scan to Pay {formatInr(upiModalInvoice.balance_due)}
+                      Scan to Pay{" "}
+                      {formatInvoiceMoney(
+                        upiModalInvoice.balance_due,
+                        getInvoiceCurrency(upiModalInvoice)
+                      )}
                     </p>
                     <p className="font-mono text-xs text-[#6A6D6B]">
                       UPI ID: {upiModalProfile.upi_id}
@@ -1551,8 +1563,9 @@ export function BillsListClient({
                       type="button"
                       onClick={() => {
                         void navigator.clipboard.writeText(
-                          `${upiModalProfile.upi_id} (Amount: ${formatInr(
-                            upiModalInvoice.balance_due
+                          `${upiModalProfile.upi_id} (Amount: ${formatInvoiceMoney(
+                            upiModalInvoice.balance_due,
+                            getInvoiceCurrency(upiModalInvoice)
                           )})`
                         );
                         showToast("Copied UPI ID & balance due!");
