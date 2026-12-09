@@ -25,7 +25,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "QRNova — Dynamic QR & NFC Operating Console",
   description:
-    "All-in-one operating suite for QRNova dynamic QR & NFC standees, smart hubs, 3-page UPI PDF invoices, and client job tracking.",
+    "All-in-one operating suite for QRNova dynamic QR & NFC standees, digital menus, smart hubs, and client job tracking.",
   icons: {
     icon: [
       { url: "/icon.svg", type: "image/svg+xml" },

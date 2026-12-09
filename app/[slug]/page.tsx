@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import {
   SCAN_COOKIE_NAME,
@@ -15,6 +15,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import {
+  RESERVED_SLUGS,
   formatShortSubscriptionDate,
   formatSubscriptionRange,
   getStandeeEffectiveStatus,
@@ -91,6 +92,9 @@ export default async function DynamicSlugRedirectPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
+  if (RESERVED_SLUGS.has(slug.trim().toLowerCase())) {
+    notFound();
+  }
   let supabase: ReturnType<typeof getPublicSupabase> = null;
   try {
     supabase = getPublicSupabase();

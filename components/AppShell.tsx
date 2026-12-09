@@ -10,8 +10,6 @@ import {
   Search,
   Menu,
   X,
-  Receipt,
-  FilePlus2,
   ClipboardCheck,
   BarChart3,
   Settings,
@@ -50,12 +48,6 @@ const WORKSPACE_MODULES: WorkspaceModuleSlot[] = [
     label: "Menu QR",
     href: "/menus",
     match: (p) => p.startsWith("/menus"),
-  },
-  {
-    id: "invoices",
-    label: "Invoices",
-    href: "/bills",
-    match: (p) => p.startsWith("/bills"),
   },
   {
     id: "jobs",
@@ -103,9 +95,7 @@ export function AppShell({
 
   const initials = userEmail.slice(0, 2).toUpperCase() || "TS";
   const isMenuSection = pathname.startsWith("/menus");
-  const isBillingSection = pathname.startsWith("/bills");
   const isTrackerSection = pathname.startsWith("/tracker");
-  const isInvoiceOrTracker = isBillingSection || isTrackerSection;
 
   useEffect(() => {
     if (!modulesModalOpen && !mobileOpen) return;
@@ -156,18 +146,6 @@ export function AppShell({
       active: pathname.startsWith("/menus"),
     },
     {
-      href: "/bills",
-      label: "All 3-Page Invoices",
-      icon: Receipt,
-      active: pathname === "/bills",
-    },
-    {
-      href: "/bills/new",
-      label: "Invoice Studio",
-      icon: FilePlus2,
-      active: pathname.startsWith("/bills/new"),
-    },
-    {
       href: "/tracker",
       label: "Job & Payment Tracker",
       icon: ClipboardCheck,
@@ -211,23 +189,6 @@ export function AppShell({
       ],
     },
     {
-      title: "3-Page UPI Invoices",
-      items: [
-        {
-          href: "/bills/new",
-          label: "New Invoice",
-          icon: FilePlus2,
-          active: pathname.startsWith("/bills/new"),
-        },
-        {
-          href: "/bills",
-          label: "All Invoices",
-          icon: Receipt,
-          active: pathname === "/bills",
-        },
-      ],
-    },
-    {
       title: "Jobs & Revenue",
       items: [
         {
@@ -250,8 +211,6 @@ export function AppShell({
     ? "Menu QR Studio"
     : isTrackerSection
     ? "Jobs & Revenue"
-    : isBillingSection
-    ? "3-Page UPI Invoices"
     : pathname === "/settings"
     ? "UPI & Brand Settings"
     : "QR & NFC Standees";
@@ -260,8 +219,6 @@ export function AppShell({
     ? "Menu QR"
     : isTrackerSection
     ? "Jobs"
-    : isBillingSection
-    ? "Invoices"
     : pathname === "/settings"
     ? "Settings"
     : "Standees";
@@ -570,8 +527,6 @@ export function AppShell({
                       placeholder={
                         isTrackerSection
                           ? "Search client, #, slug..."
-                          : isBillingSection
-                          ? "Search invoice #, client..."
                           : "Search client, slug..."
                       }
                       className="w-full pl-9 pr-3.5 py-2 rounded-full bg-white border border-[#E6E8E7] text-xs font-medium text-[#151617] placeholder:text-[#6A6D6B] focus:outline-none focus:border-[#151617] transition-colors"
@@ -584,15 +539,11 @@ export function AppShell({
                 )}
 
                 <Link
-                  href={isInvoiceOrTracker ? "/bills/new" : "/cards/new"}
+                  href="/cards/new"
                   className="tr-btn-press inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#212224] hover:bg-[#151617] text-white text-xs font-semibold whitespace-nowrap shrink-0"
                 >
-                  {isInvoiceOrTracker ? (
-                    <FilePlus2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  )}
-                  <span>{isInvoiceOrTracker ? "New Invoice" : "New Standee"}</span>
+                  <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>New Standee</span>
                 </Link>
               </div>
             </div>
@@ -600,7 +551,7 @@ export function AppShell({
             {/* Clean Switcher on Mobile / Tablet (<xl) */}
             <nav
               aria-label="Compact workspace tool switcher"
-              className="xl:hidden grid grid-cols-3 sm:grid-cols-6 items-center gap-1 p-1 rounded-2xl sm:rounded-full bg-white border border-[#E6E8E7]"
+              className="xl:hidden grid grid-cols-3 sm:grid-cols-5 items-center gap-1 p-1 rounded-2xl sm:rounded-full bg-white border border-[#E6E8E7]"
             >
               {WORKSPACE_MODULES.map((mod) => {
                 const active = mod.match(pathname);
@@ -641,9 +592,7 @@ export function AppShell({
                   onChange={(e) => onSearchChange(e.target.value)}
                   placeholder={
                     isTrackerSection
-                      ? "Search client, invoice #, slug..."
-                      : isBillingSection
-                      ? "Search invoice #, client..."
+                      ? "Search client, job #, slug..."
                       : "Search client, slug, phone..."
                   }
                   className="w-full pl-9 pr-3.5 py-2.5 rounded-full bg-white border border-[#E6E8E7] text-xs font-medium text-[#151617] placeholder:text-[#6A6D6B] focus:outline-none focus:border-[#151617] transition-colors"

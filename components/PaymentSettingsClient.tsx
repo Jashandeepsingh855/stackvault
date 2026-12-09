@@ -106,8 +106,8 @@ export function PaymentSettingsClient({
             </h1>
             <p className="text-sm text-[#6A6D6B] max-w-2xl">
               Save your UPI ID, bank account, and studio branding once. All UPI
-              payment QRs, WhatsApp reminders, and 3-page PDF invoices pull
-              these details automatically.
+              payment QRs and WhatsApp reminders pull these details
+              automatically.
             </p>
           </div>
 

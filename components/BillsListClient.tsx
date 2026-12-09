@@ -6,23 +6,18 @@ import {
   Receipt,
   IndianRupee,
   CheckCircle2,
-  FilePlus2,
   Search,
   Trash2,
-  ExternalLink,
   AlertTriangle,
   Loader2,
   Copy,
   BarChart3,
-  Eye,
   X,
   MessageSquare,
   ClipboardCheck,
-  Pencil,
   UserPlus,
   QrCode,
   Wallet,
-  Download,
   Settings,
   RotateCcw,
 } from "lucide-react";
@@ -57,14 +52,13 @@ import {
 import { useEditorialReveal } from "@/lib/useEditorialReveal";
 import { AppShell } from "./AppShell";
 import { QrCodePreview } from "./QrCodePreview";
-import { useInvoicePdfDownload } from "./billing/useInvoicePdfDownload";
 import {
   TrackerAddJobDrawer,
   type ExistingClientPreset,
 } from "./TrackerAddJobDrawer";
 import { useToast } from "./ToastProvider";
 
-export type BillsViewMode = "invoices" | "tracker" | "sales";
+export type BillsViewMode = "tracker" | "sales";
 
 interface BillsListClientProps {
   userId: string;
@@ -96,8 +90,6 @@ export function BillsListClient({
 }: BillsListClientProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { showToast } = useToast();
-  const { downloadingKey, downloadInvoicePdf, pdfHostNode } =
-    useInvoicePdfDownload();
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [brandProfile, setBrandProfile] = useState<BillingProfile>(
     EMPTY_BILLING_PROFILE
@@ -387,14 +379,7 @@ export function BillsListClient({
     : null;
 
   const headerMeta =
-    mode === "invoices"
-      ? {
-          badge: "3-Page UPI Invoices",
-          title: "All client invoices",
-          subtitle:
-            "Create, browse, edit, and export 3-page A4 PDF bills with dynamic UPI codes.",
-        }
-      : mode === "sales"
+    mode === "sales"
       ? {
           badge: "Jobs & Revenue",
           title: "Monthly sales and services",
@@ -468,36 +453,11 @@ export function BillsListClient({
               {mode === "sales" && (
                 <>
                   <Link
-                    href="/bills/new"
-                    className="tr-btn-press inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#212224] hover:bg-[#151617] text-white text-xs font-semibold"
-                  >
-                    <FilePlus2 className="w-4 h-4 text-[#F5E0C0]" aria-hidden="true" />
-                    <span>New Invoice</span>
-                  </Link>
-                  <Link
                     href="/tracker"
-                    className="tr-btn-press inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-white border border-[#E6E8E7] hover:bg-[#EAECEB] text-[#151617] text-xs font-semibold"
+                    className="tr-btn-press inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#212224] hover:bg-[#151617] text-white text-xs font-semibold"
                   >
-                    <ClipboardCheck className="w-4 h-4 text-[#6A6D6B]" aria-hidden="true" />
+                    <ClipboardCheck className="w-4 h-4 text-[#F5E0C0]" aria-hidden="true" />
                     <span>Job &amp; Payment Tracker</span>
-                  </Link>
-                </>
-              )}
-              {mode === "invoices" && (
-                <>
-                  <Link
-                    href="/bills/new"
-                    className="tr-btn-press inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#212224] hover:bg-[#151617] text-white text-xs font-semibold"
-                  >
-                    <FilePlus2 className="w-4 h-4 text-[#F5E0C0]" aria-hidden="true" />
-                    <span>New Invoice</span>
-                  </Link>
-                  <Link
-                    href="/tracker"
-                    className="tr-btn-press inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-white border border-[#E6E8E7] hover:bg-[#EAECEB] text-[#151617] text-xs font-semibold"
-                  >
-                    <ClipboardCheck className="w-4 h-4 text-[#6A6D6B]" aria-hidden="true" />
-                    <span>Open Job Tracker</span>
                   </Link>
                 </>
               )}
@@ -713,9 +673,7 @@ export function BillsListClient({
                   </h2>
                   <p className="text-xs text-[#6A6D6B] max-w-sm mx-auto">
                     {invoices.length === 0
-                      ? mode === "tracker"
-                        ? "Add a client job here or generate a bill in the Invoice Studio to start tracking payments and deliveries."
-                        : "Create your first 3-page PDF invoice in the Invoice Studio."
+                      ? "Add a client job here to start tracking payments and deliveries."
                       : "Try adjusting or clearing your active search and date filters."}
                   </p>
                 </div>
@@ -728,7 +686,7 @@ export function BillsListClient({
                     <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Reset Filters</span>
                   </button>
-                ) : mode === "tracker" ? (
+                ) : (
                   <button
                     type="button"
                     onClick={() => setDrawerInvoice(null)}
@@ -737,14 +695,6 @@ export function BillsListClient({
                     <UserPlus className="w-4 h-4 text-[#F5E0C0]" aria-hidden="true" />
                     <span>+ Add Client / Job</span>
                   </button>
-                ) : (
-                  <Link
-                    href="/bills/new"
-                    className="tr-btn-press inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#212224] hover:bg-[#151617] text-white text-xs font-semibold"
-                  >
-                    <FilePlus2 className="w-4 h-4 text-[#F5E0C0]" aria-hidden="true" />
-                    <span>Create New Invoice</span>
-                  </Link>
                 )}
               </div>
             ) : mode === "tracker" ? (
@@ -950,38 +900,6 @@ export function BillsListClient({
 
                         <button
                           type="button"
-                          disabled={Boolean(downloadingKey)}
-                          onClick={() =>
-                            downloadInvoicePdf({
-                              invoice: inv,
-                              items: inv.items ?? [],
-                              profile: getEffectiveProfile(inv),
-                            })
-                          }
-                          className="tr-btn-press justify-center px-4 py-2 rounded-full bg-[#212224] hover:bg-[#151617] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          {downloadingKey === (inv.id ?? inv.invoice_number) ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
-                          ) : (
-                            <Download className="w-3.5 h-3.5 shrink-0 text-[#F5E0C0]" aria-hidden="true" />
-                          )}
-                          <span>
-                            {downloadingKey === (inv.id ?? inv.invoice_number)
-                              ? "Exporting..."
-                              : "Download PDF"}
-                          </span>
-                        </button>
-
-                        <Link
-                          href={`/bills/new?id=${inv.id}&view=invoice`}
-                          className="tr-btn-press justify-center px-3.5 py-2 rounded-full bg-white hover:bg-[#F4F5F4] border border-[#E6E8E7] text-[#151617] text-xs font-semibold inline-flex items-center gap-1.5"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5 shrink-0 text-[#6A6D6B]" aria-hidden="true" />
-                          <span>3-Page Bill</span>
-                        </Link>
-
-                        <button
-                          type="button"
                           disabled={deletingId === inv.id}
                           onClick={() => void handleDelete(inv)}
                           className="col-span-2 sm:col-span-1 sm:ml-auto justify-center px-3 py-2 rounded-full text-[#6A6D6B] hover:text-[#DC2626] hover:bg-rose-50 text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
@@ -1006,12 +924,9 @@ export function BillsListClient({
                     <div key={inv.id} className="p-4 space-y-3 text-xs">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <Link
-                            href={`/bills/new?id=${inv.id}&view=invoice`}
-                            className="font-mono font-bold text-[#151617] hover:underline"
-                          >
+                          <span className="font-mono font-bold text-[#151617]">
                             {inv.invoice_number}
-                          </Link>
+                          </span>
                           <h3 className="font-heading text-sm font-bold text-[#151617] truncate mt-0.5">
                             {inv.client_name}
                           </h3>
@@ -1052,33 +967,12 @@ export function BillsListClient({
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          disabled={Boolean(downloadingKey)}
-                          onClick={() =>
-                            downloadInvoicePdf({
-                              invoice: inv,
-                              items: inv.items ?? [],
-                              profile: getEffectiveProfile(inv),
-                            })
-                          }
-                          className="justify-center py-2.5 px-3 rounded-full bg-[#212224] hover:bg-[#151617] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          onClick={() => setDrawerInvoice(inv)}
+                          className="justify-center py-2.5 px-3 rounded-full bg-[#D6E2FA]/75 text-[#151617] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Download className="w-3.5 h-3.5 text-[#F5E0C0]" aria-hidden="true" />
-                          <span>Download PDF</span>
+                          <Wallet className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Edit Job</span>
                         </button>
-                        <Link
-                          href={`/bills/new?id=${inv.id}&view=invoice`}
-                          className="justify-center py-2.5 px-3 rounded-full bg-[#F4F5F4] text-[#151617] font-semibold inline-flex items-center gap-1.5"
-                        >
-                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>View</span>
-                        </Link>
-                        <Link
-                          href={`/bills/new?id=${inv.id}`}
-                          className="justify-center py-2.5 px-3 rounded-full bg-[#D6E2FA]/75 text-[#151617] font-semibold inline-flex items-center gap-1.5"
-                        >
-                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Edit</span>
-                        </Link>
                         <button
                           type="button"
                           onClick={() => void handleCopyWhatsApp(inv)}
@@ -1125,12 +1019,9 @@ export function BillsListClient({
                           className="hover:bg-[#F4F5F4]/60 transition-colors"
                         >
                           <td className="py-4 px-5">
-                            <Link
-                              href={`/bills/new?id=${inv.id}&view=invoice`}
-                              className="font-mono text-xs font-bold text-[#151617] hover:underline"
-                            >
+                            <span className="font-mono text-xs font-bold text-[#151617]">
                               {inv.invoice_number}
-                            </Link>
+                            </span>
                             <div>
                               <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-[#EAECEB] text-[10px] text-[#6A6D6B] font-bold">
                                 {inv.doc_type}
@@ -1178,38 +1069,13 @@ export function BillsListClient({
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
-                                disabled={Boolean(downloadingKey)}
-                                onClick={() =>
-                                  downloadInvoicePdf({
-                                    invoice: inv,
-                                    items: inv.items ?? [],
-                                    profile: getEffectiveProfile(inv),
-                                  })
-                                }
-                                className="tr-btn-press px-3 py-1.5 rounded-full bg-[#212224] hover:bg-[#151617] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                onClick={() => setDrawerInvoice(inv)}
+                                title="Edit Job"
+                                aria-label={`Edit job ${inv.invoice_number}`}
+                                className="p-2 rounded-full text-[#6A6D6B] hover:text-[#151617] hover:bg-[#F4F5F4] transition-colors cursor-pointer"
                               >
-                                {downloadingKey === (inv.id ?? inv.invoice_number) ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-                                ) : (
-                                  <Download className="w-3 h-3 text-[#F5E0C0]" aria-hidden="true" />
-                                )}
-                                <span>Download PDF</span>
+                                <Wallet className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
-                              <Link
-                                href={`/bills/new?id=${inv.id}&view=invoice`}
-                                className="px-3 py-1.5 rounded-full bg-[#F4F5F4] hover:bg-[#EAECEB] text-[#151617] text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
-                              >
-                                <Eye className="w-3 h-3" aria-hidden="true" />
-                                <span>View</span>
-                              </Link>
-                              <Link
-                                href={`/bills/new?id=${inv.id}`}
-                                title="Edit Invoice"
-                                aria-label={`Edit invoice ${inv.invoice_number}`}
-                                className="p-2 rounded-full text-[#6A6D6B] hover:text-[#151617] hover:bg-[#F4F5F4] transition-colors"
-                              >
-                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                              </Link>
                               <button
                                 type="button"
                                 onClick={() => void handleCopyWhatsApp(inv)}
@@ -1636,7 +1502,6 @@ export function BillsListClient({
           }}
         />
       )}
-      {pdfHostNode}
     </AppShell>
   );
 }

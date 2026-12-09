@@ -20,7 +20,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
-  Receipt,
   QrCode,
   Calendar,
   RotateCw,
@@ -409,13 +408,6 @@ export function DashboardClient({
                   >
                     <Plus className="w-4 h-4" aria-hidden="true" />
                   </Link>
-                  <Link
-                    href="/bills/new"
-                    className="tr-btn-press inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white border border-[#E6E8E7] hover:bg-[#EAECEB] text-[#151617] text-xs font-semibold"
-                  >
-                    <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>New 3-Page Invoice</span>
-                  </Link>
                 </div>
               </div>
 
@@ -648,12 +640,6 @@ export function DashboardClient({
                     Lifetime NFC &amp; QR taps
                   </p>
                 </div>
-                <Link
-                  href="/bills"
-                  className="w-full text-center py-1.5 px-3 rounded-full bg-[#F4F5F4] hover:bg-[#EAECEB] text-[#151617] text-[11px] font-semibold transition-colors"
-                >
-                  Open All Invoices
-                </Link>
               </div>
             </div>
           </div>

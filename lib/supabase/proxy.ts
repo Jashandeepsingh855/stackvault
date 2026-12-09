@@ -15,7 +15,6 @@ const PROTECTED_PREFIXES = [
   "/dashboard",
   "/cards",
   "/menus",
-  "/bills",
   "/tracker",
   "/settings",
 ];
