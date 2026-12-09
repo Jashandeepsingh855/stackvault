@@ -210,7 +210,7 @@ export function EditCardModal({
     setDownloading(true);
     try {
       const modeMeta = QR_MODES.find((m) => m.id === destSummary.mode);
-      await downloadPrintReadyQrPng({
+      const outcome = await downloadPrintReadyQrPng({
         url: qrPayload,
         qrColor,
         logoUrl,
@@ -218,7 +218,13 @@ export function EditCardModal({
         subtitleText: modeMeta?.printFooter,
         slug: card.slug,
       });
-      showToast("Downloaded updated 1000×1200px print QR.");
+      if (outcome === "downloaded") {
+        showToast("Downloaded updated 1000×1200px print QR.");
+      } else if (outcome === "shared") {
+        showToast("Updated QR PNG saved / shared.");
+      } else if (outcome === "sheet_opened") {
+        showToast("Tap Save / Share Image to save your QR code.", "info");
+      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : "Could not export PNG.",

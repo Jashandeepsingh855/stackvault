@@ -59,6 +59,7 @@ import {
   type WifiSecurityType,
 } from "@/lib/qr-modes";
 import { createClient } from "@/lib/supabase/client";
+import { exportBlobFile } from "@/lib/file-download";
 import { downloadPrintReadyQrPng } from "@/lib/qr";
 import { useOrigin } from "@/lib/useOrigin";
 import { useEditorialReveal } from "@/lib/useEditorialReveal";
@@ -620,7 +621,7 @@ export function CardCreatorClient({
     showToast("Live QR preview is active on the right.");
   }
 
-  function handleDownloadVcfTest() {
+  async function handleDownloadVcfTest() {
     const vcard = buildVCardString({
       fullName: contactName,
       role: contactRole,
@@ -637,15 +638,16 @@ export function CardCreatorClient({
     }
 
     const blob = new Blob([vcard], { type: "text/vcard;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${cleanSlug || "contact"}.vcf`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast("Downloaded .vcf contact file.");
+    const outcome = await exportBlobFile({
+      blob,
+      filename: `${cleanSlug || "contact"}.vcf`,
+      title: contactName.trim() || "Digital Contact (.vcf)",
+    });
+    if (outcome === "downloaded") {
+      showToast("Downloaded .vcf contact file.");
+    } else if (outcome === "shared") {
+      showToast("Contact .vcf saved / shared.");
+    }
   }
 
   function handleReset() {
@@ -775,7 +777,7 @@ export function CardCreatorClient({
     }
     setDownloading(true);
     try {
-      await downloadPrintReadyQrPng({
+      const outcome = await downloadPrintReadyQrPng({
         url: resolvedModeState.encodedPayload,
         qrColor,
         colorMode,
@@ -788,7 +790,13 @@ export function CardCreatorClient({
         subtitleText: modeMeta.printFooter,
         slug: cleanSlug,
       });
-      showToast("Print-ready 1000×1200px PNG downloaded.");
+      if (outcome === "downloaded") {
+        showToast("Print-ready 1000×1200px PNG downloaded.");
+      } else if (outcome === "shared") {
+        showToast("Print-ready QR PNG saved / shared.");
+      } else if (outcome === "sheet_opened") {
+        showToast("Tap Save / Share Image to save your QR code.", "info");
+      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : "Failed to export PNG.",

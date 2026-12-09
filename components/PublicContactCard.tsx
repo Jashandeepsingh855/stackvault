@@ -9,6 +9,7 @@ import {
   MapPin,
   UserCheck,
 } from "lucide-react";
+import { exportBlobFile } from "@/lib/file-download";
 import {
   buildVCardString,
   buildWhatsAppChatUrl,
@@ -42,14 +43,11 @@ export function PublicContactCard({ contact, slug }: PublicContactCardProps) {
     if (!vcard) return;
 
     const blob = new Blob([vcard], { type: "text/vcard;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${slug || "contact"}.vcf`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void exportBlobFile({
+      blob,
+      filename: `${slug || "contact"}.vcf`,
+      title: contact.fullName || "Digital Contact",
+    });
   }
 
   return (

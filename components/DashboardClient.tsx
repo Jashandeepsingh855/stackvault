@@ -232,7 +232,7 @@ export function DashboardClient({
     try {
       const info = describeCardDestination(card.destination_url);
       const modeMeta = QR_MODES.find((m) => m.id === info.mode);
-      await downloadPrintReadyQrPng({
+      const outcome = await downloadPrintReadyQrPng({
         url: getCardQrPayload(card),
         qrColor: card.qr_color || "#151617",
         logoUrl: card.logo_url,
@@ -240,7 +240,13 @@ export function DashboardClient({
         subtitleText: modeMeta?.printFooter,
         slug: card.slug,
       });
-      showToast(`Downloaded 1000×1200px PNG for ${card.business_name}.`);
+      if (outcome === "downloaded") {
+        showToast(`Downloaded 1000×1200px PNG for ${card.business_name}.`);
+      } else if (outcome === "shared") {
+        showToast(`QR PNG saved / shared for ${card.business_name}.`);
+      } else if (outcome === "sheet_opened") {
+        showToast("Tap Save / Share Image to save your QR code.", "info");
+      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : "Failed to export QR PNG.",

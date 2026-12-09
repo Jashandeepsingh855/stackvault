@@ -1,6 +1,11 @@
 import { after } from "next/server";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import {
+  SCAN_COOKIE_NAME,
+  evaluateScanEligibility,
+} from "@/lib/scan-guard";
 import {
   CalendarClock,
   ClockAlert,
@@ -42,16 +47,37 @@ function getPublicSupabase() {
   });
 }
 
-function trackCardScan(slug: string) {
+async function shouldTrackCardScan(slug: string): Promise<boolean> {
+  try {
+    const [reqHeaders, reqCookies] = await Promise.all([headers(), cookies()]);
+    const res = evaluateScanEligibility({
+      method: "GET",
+      headers: reqHeaders,
+      cookieValue: reqCookies.get(SCAN_COOKIE_NAME)?.value,
+      targetKey: `c.${slug.trim().toLowerCase()}`,
+    });
+    return res.shouldCount;
+  } catch {
+    return false;
+  }
+}
+
+function trackCardScan(slug: string, eligible: boolean) {
+  if (!eligible) return;
   try {
     after(async () => {
       try {
         const bgSupabase = getPublicSupabase();
         if (bgSupabase) {
-          await bgSupabase.rpc("increment_card_scan", { card_slug: slug });
+          const { error } = await bgSupabase.rpc("increment_card_scan", {
+            card_slug: slug,
+          });
+          if (error) {
+            console.warn("[slug] increment_card_scan RPC failed:", error.message);
+          }
         }
-      } catch {
-        // Ignore non-fatal scan counter errors
+      } catch (err) {
+        console.warn("[slug] increment_card_scan error:", err);
       }
     });
   } catch {
@@ -114,18 +140,18 @@ export default async function DynamicSlugRedirectPage({
       const destination = typeof card.destination_url === "string" ? card.destination_url : "";
       const hub = parseAllInOneHubPayload(destination);
       if (hub) {
-        trackCardScan(slug);
+        trackCardScan(slug, await shouldTrackCardScan(slug));
         return <PublicAllInOneHub hub={hub} slug={slug} />;
       }
 
       const contact = parseDynamicContactPayload(destination);
       if (contact) {
-        trackCardScan(slug);
+        trackCardScan(slug, await shouldTrackCardScan(slug));
         return <PublicContactCard contact={contact} slug={slug} />;
       }
 
       if (isSafeHttpUrl(destination)) {
-        trackCardScan(slug);
+        trackCardScan(slug, await shouldTrackCardScan(slug));
         redirect(destination);
       }
     }

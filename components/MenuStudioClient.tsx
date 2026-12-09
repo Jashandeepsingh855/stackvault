@@ -593,7 +593,7 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
   async function handleDownloadMenuQr() {
     setDownloadingQr(true);
     try {
-      await downloadPrintReadyQrPng({
+      const outcome = await downloadPrintReadyQrPng({
         url: modalPublicUrl,
         qrColor: "#151617",
         logoUrl: modalMenu.logo_url,
@@ -601,7 +601,13 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
         subtitleText: "SCAN QR TO VIEW LIVE MENU",
         slug: `menu-${modalCleanSlug}`,
       });
-      showToast("Downloaded 1000×1200px Menu QR PNG.");
+      if (outcome === "downloaded") {
+        showToast("Downloaded 1000×1200px Menu QR PNG.");
+      } else if (outcome === "shared") {
+        showToast("Menu QR PNG saved / shared.");
+      } else if (outcome === "sheet_opened") {
+        showToast("Tap Save / Share Image to save your Menu QR.", "info");
+      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : "Failed to export PNG.",
@@ -615,13 +621,20 @@ export function MenuStudioClient({ userId, userEmail }: MenuStudioClientProps) {
   async function handleDownloadMenuQrSvg() {
     setDownloadingSvg(true);
     try {
-      await downloadPrintReadyQrSvg({
+      const outcome = await downloadPrintReadyQrSvg({
         url: modalPublicUrl,
         qrColor: "#151617",
         logoUrl: modalMenu.logo_url,
+        labelText: modalMenu.restaurant_name || "Scan Digital Menu",
         slug: `menu-${modalCleanSlug}`,
       });
-      showToast("Downloaded vector Menu QR SVG.");
+      if (outcome === "downloaded") {
+        showToast("Downloaded vector Menu QR SVG.");
+      } else if (outcome === "shared") {
+        showToast("Menu QR SVG saved / shared.");
+      } else if (outcome === "sheet_opened") {
+        showToast("Tap Download File or Save / Share to save your SVG.", "info");
+      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : "Failed to export SVG.",

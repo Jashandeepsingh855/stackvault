@@ -1,5 +1,10 @@
 import { after } from "next/server";
+import { cookies, headers } from "next/headers";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import {
+  SCAN_COOKIE_NAME,
+  evaluateScanEligibility,
+} from "@/lib/scan-guard";
 import { PauseCircle, ShieldAlert, UtensilsCrossed } from "lucide-react";
 import { getSupabaseEnvConfig } from "@/lib/supabase/config";
 import {
@@ -22,16 +27,37 @@ function getPublicSupabase() {
   });
 }
 
-function trackMenuScan(slug: string) {
+async function shouldTrackMenuScan(slug: string): Promise<boolean> {
+  try {
+    const [reqHeaders, reqCookies] = await Promise.all([headers(), cookies()]);
+    const res = evaluateScanEligibility({
+      method: "GET",
+      headers: reqHeaders,
+      cookieValue: reqCookies.get(SCAN_COOKIE_NAME)?.value,
+      targetKey: `m.${slug.trim().toLowerCase()}`,
+    });
+    return res.shouldCount;
+  } catch {
+    return false;
+  }
+}
+
+function trackMenuScan(slug: string, eligible: boolean) {
+  if (!eligible) return;
   try {
     after(async () => {
       try {
         const bgSupabase = getPublicSupabase();
         if (bgSupabase) {
-          await bgSupabase.rpc("increment_menu_scan", { menu_slug: slug });
+          const { error } = await bgSupabase.rpc("increment_menu_scan", {
+            menu_slug: slug,
+          });
+          if (error) {
+            console.warn("[menu/slug] increment_menu_scan RPC failed:", error.message);
+          }
         }
-      } catch {
-        // Ignore non-fatal menu scan counter errors
+      } catch (err) {
+        console.warn("[menu/slug] increment_menu_scan error:", err);
       }
     });
   } catch {
@@ -118,7 +144,7 @@ export default async function PublicMenuSlugPage({
     }
 
     if (menu && menu.is_active) {
-      trackMenuScan(slug);
+      trackMenuScan(slug, await shouldTrackMenuScan(slug));
       return <PublicMenuView menu={menu} slug={slug} />;
     }
   }

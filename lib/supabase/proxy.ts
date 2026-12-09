@@ -1,5 +1,14 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { RESERVED_SLUGS } from "@/lib/cards";
+import {
+  SCAN_ALLOW_HEADER,
+  SCAN_COOKIE_NAME,
+  SCAN_COOLDOWN_SECONDS,
+  SCAN_SKIP_HEADER,
+  evaluateScanEligibility,
+  parseTrackableScanTarget,
+} from "@/lib/scan-guard";
 import { getSupabaseEnvConfig } from "./config";
 
 const PROTECTED_PREFIXES = [
@@ -18,16 +27,53 @@ function isProtectedPath(pathname: string): boolean {
 }
 
 export async function updateSession(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({ request });
-  const { pathname } = request.nextUrl;
+  const { pathname, searchParams, protocol } = request.nextUrl;
 
   const isAuthAwarePath =
     isProtectedPath(pathname) || pathname === "/" || pathname === "/login";
 
-  // Public standee routes (e.g. /ajaypoonia) and static paths don't require auth calls
+  // Public QR standee & digital menu routes: enforce refresh/bot/prefetch deduplication
   if (!isAuthAwarePath) {
-    return supabaseResponse;
+    const scanTarget = parseTrackableScanTarget(pathname, RESERVED_SLUGS);
+    if (!scanTarget) {
+      return NextResponse.next({ request });
+    }
+
+    const requestHeaders = new Headers(request.headers);
+    // Strip spoofable incoming scan-decision headers before evaluating
+    requestHeaders.delete(SCAN_SKIP_HEADER);
+    requestHeaders.delete(SCAN_ALLOW_HEADER);
+
+    const eligibility = evaluateScanEligibility({
+      method: request.method,
+      headers: requestHeaders,
+      hasRscQueryParam: searchParams.has("_rsc"),
+      cookieValue: request.cookies.get(SCAN_COOKIE_NAME)?.value,
+      targetKey: scanTarget.key,
+    });
+
+    if (!eligibility.shouldCount) {
+      requestHeaders.set(SCAN_SKIP_HEADER, "1");
+      return NextResponse.next({ request: { headers: requestHeaders } });
+    }
+
+    requestHeaders.set(SCAN_ALLOW_HEADER, "1");
+    const scanResponse = NextResponse.next({
+      request: { headers: requestHeaders },
+    });
+    if (eligibility.nextCookieValue) {
+      scanResponse.cookies.set(SCAN_COOKIE_NAME, eligibility.nextCookieValue, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: SCAN_COOLDOWN_SECONDS,
+        secure: protocol === "https:",
+      });
+    }
+    return scanResponse;
   }
+
+  let supabaseResponse = NextResponse.next({ request });
 
   const config = getSupabaseEnvConfig();
   if (!config) {

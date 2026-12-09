@@ -1,6 +1,7 @@
 "use client";
 
 import type { Options } from "qr-code-styling";
+import { exportBlobFile, type DownloadOutcome } from "./file-download";
 import type { QrColorMode, QrCornerStyle, QrDotStyle, QrLogoBadgeShape } from "./types";
 
 export interface QrStyleConfig {
@@ -25,10 +26,38 @@ const badgeCache = new Map<string, string>();
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.crossOrigin = "anonymous";
+    if (/^https?:/i.test(src)) {
+      img.crossOrigin = "anonymous";
+    }
     img.onload = () => resolve(img);
     img.onerror = (err) => reject(err);
     img.src = src;
+  });
+}
+
+async function loadImageCorsSafe(src: string): Promise<HTMLImageElement> {
+  try {
+    return await loadImage(src);
+  } catch {
+    if (!/^https?:/i.test(src)) throw new Error("Failed to load image.");
+    const res = await fetch(src, { mode: "cors" });
+    if (!res.ok) throw new Error("Failed to fetch logo image.");
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    try {
+      return await loadImage(objUrl);
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+    }
+  }
+}
+
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("Failed to encode QR PNG image."));
+    }, "image/png");
   });
 }
 
@@ -56,19 +85,19 @@ function drawRoundedRect(
 export async function createBadgedLogoDataUrl(
   logoUrl: string,
   shape: QrLogoBadgeShape = "rounded"
-): Promise<string> {
+): Promise<string | null> {
   const key = `${shape}:${logoUrl}`;
   const cached = badgeCache.get(key);
   if (cached) return cached;
 
   try {
-    const img = await loadImage(logoUrl);
+    const img = await loadImageCorsSafe(logoUrl);
     const size = 256;
     const canvas = document.createElement("canvas");
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return logoUrl;
+    if (!ctx) return null;
 
     const inset = 8;
     const badgeSize = size - inset * 2;
@@ -104,7 +133,7 @@ export async function createBadgedLogoDataUrl(
     badgeCache.set(key, dataUrl);
     return dataUrl;
   } catch {
-    return logoUrl;
+    return null;
   }
 }
 
@@ -191,7 +220,7 @@ export async function downloadPrintReadyQrPng({
   labelText,
   subtitleText,
   slug,
-}: QrExportOptions): Promise<void> {
+}: QrExportOptions): Promise<DownloadOutcome> {
   const { default: QRCodeStyling } = await import("qr-code-styling");
 
   const embeddedLogo = logoUrl
@@ -225,6 +254,7 @@ export async function downloadPrintReadyQrPng({
       : new Blob([new Uint8Array(rawBlob)], { type: "image/png" });
   const qrObjectUrl = URL.createObjectURL(blob);
 
+  let pngBlob: Blob;
   try {
     const qrImg = await loadImage(qrObjectUrl);
 
@@ -276,16 +306,21 @@ export async function downloadPrintReadyQrPng({
       1085
     );
 
-    const pngUrl = canvas.toDataURL("image/png");
-    const link = document.createElement("a");
-    link.href = pngUrl;
-    link.download = `${slug || "qrnova"}-print-qr.png`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    pngBlob = await canvasToPngBlob(canvas);
   } finally {
     URL.revokeObjectURL(qrObjectUrl);
   }
+
+  return exportBlobFile({
+    blob: pngBlob,
+    filename: `${slug || "qrnova"}-print-qr.png`,
+    title: finalQrTitle(labelText, slug),
+  });
+}
+
+function finalQrTitle(labelText?: string | null, slug?: string): string {
+  const trimmed = (labelText || "").trim();
+  return trimmed ? `${trimmed} QR Code` : `${slug || "QRNova"} QR Code`;
 }
 
 /**
@@ -301,8 +336,9 @@ export async function downloadPrintReadyQrSvg({
   cornerStyle = "extra-rounded",
   logoUrl,
   logoBadgeShape = "rounded",
+  labelText,
   slug,
-}: QrExportOptions): Promise<void> {
+}: QrExportOptions): Promise<DownloadOutcome> {
   const { default: QRCodeStyling } = await import("qr-code-styling");
 
   const embeddedLogo = logoUrl
@@ -333,16 +369,10 @@ export async function downloadPrintReadyQrSvg({
     rawBlob instanceof Blob
       ? rawBlob
       : new Blob([new Uint8Array(rawBlob)], { type: "image/svg+xml" });
-  const svgUrl = URL.createObjectURL(blob);
 
-  try {
-    const link = document.createElement("a");
-    link.href = svgUrl;
-    link.download = `${slug || "qrnova"}-qr.svg`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  } finally {
-    URL.revokeObjectURL(svgUrl);
-  }
+  return exportBlobFile({
+    blob,
+    filename: `${slug || "qrnova"}-qr.svg`,
+    title: finalQrTitle(labelText, slug),
+  });
 }
