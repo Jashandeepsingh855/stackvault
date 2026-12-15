@@ -27,12 +27,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const kind: QrCacheKind | null =
-    body.kind === "card" || body.kind === "menu" ? body.kind : null;
+  const kind: QrCacheKind | null = body.kind === "card" ? "card" : null;
 
   if (!kind) {
     return NextResponse.json(
-      { ok: false, error: "kind must be 'card' or 'menu'." },
+      { ok: false, error: "kind must be 'card'." },
       { status: 400 }
     );
   }

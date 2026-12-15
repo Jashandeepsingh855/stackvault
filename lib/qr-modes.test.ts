@@ -9,8 +9,11 @@ import {
   buildWifiQrString,
   describeCardDestination,
   isStructuredQrPayload,
+  normalizeFacebookProfile,
   normalizeInstagramProfile,
   normalizePhoneNumber,
+  normalizeTwitterProfile,
+  normalizeYouTubeProfile,
   parseAllInOneHubPayload,
   parseDynamicContactPayload,
   sanitizeSafeLogoUrl,
@@ -275,4 +278,91 @@ test("describeCardDestination, logo sanitization, and mailto builder block unsaf
   assert.equal(buildSafeMailtoHref("bad\r\ncc=evil@x.com"), null);
   assert.equal(buildSafeMailtoHref("hello@cafe.com?subject=hack"), null);
   assert.equal(buildSafeMailtoHref("hello@cafe.com"), "mailto:hello@cafe.com");
+});
+
+test("extended social normalizers validate handles and platform URLs safely", () => {
+  assert.deepEqual(normalizeFacebookProfile("@royalspice"), {
+    displayHandle: "royalspice",
+    url: "https://www.facebook.com/royalspice",
+  });
+  assert.equal(
+    normalizeFacebookProfile("https://evil.example.com/royalspice"),
+    null
+  );
+  assert.equal(normalizeFacebookProfile("javascript:alert(1)"), null);
+
+  assert.deepEqual(normalizeYouTubeProfile("@RoyalSpiceKitchen"), {
+    displayHandle: "@RoyalSpiceKitchen",
+    url: "https://www.youtube.com/@RoyalSpiceKitchen",
+  });
+  assert.equal(
+    normalizeYouTubeProfile("https://youtube.com/@RoyalSpiceKitchen")?.url,
+    "https://youtube.com/@RoyalSpiceKitchen"
+  );
+  assert.equal(normalizeYouTubeProfile("https://vimeo.com/123"), null);
+
+  assert.deepEqual(normalizeTwitterProfile("@royal_spice"), {
+    displayHandle: "@royal_spice",
+    url: "https://x.com/royal_spice",
+  });
+  assert.equal(normalizeTwitterProfile("https://not-x.com/abc"), null);
+});
+
+test("All-in-One Hub supports extended social links while preserving legacy tapreview:hub payloads", () => {
+  const legacyPayload =
+    "tapreview:hub?v=1&s=google_review%2Ccontact%2Cwhatsapp%2Cinstagram&n=Royal+Cafe&gr=https%3A%2F%2Fg.page%2Fr%2Fabc%2Freview&cn=Chef+Raj&cp=%2B919876543210&wp=%2B919876543210&wm=Hi&ig=royalcafe";
+  const legacyParsed = parseAllInOneHubPayload(legacyPayload);
+  assert.ok(legacyParsed);
+  assert.deepEqual(legacyParsed.enabledServices, [
+    "google_review",
+    "contact",
+    "whatsapp",
+    "instagram",
+  ]);
+  assert.equal(legacyParsed.facebook, undefined);
+  assert.equal(legacyParsed.youtube, undefined);
+  assert.equal(legacyParsed.xTwitter, undefined);
+  assert.equal(legacyParsed.customSocial, undefined);
+
+  const extendedRaw = serializeAllInOneHubPayload({
+    businessName: "Spice Route",
+    enabledServices: [
+      "google_review",
+      "facebook",
+      "youtube",
+      "x_twitter",
+      "social_link",
+    ],
+    googleReviewUrl: "https://g.page/r/spiceroute/review",
+    facebookInput: "spicerouteofficial",
+    youtubeInput: "@spiceroutekitchen",
+    twitterInput: "@spiceroute_in",
+    socialLabel: "LinkedIn",
+    socialUrl: "https://linkedin.com/company/spice-route",
+  });
+
+  assert.ok(extendedRaw);
+  const extendedParsed = parseAllInOneHubPayload(extendedRaw);
+  assert.ok(extendedParsed);
+  assert.deepEqual(extendedParsed.enabledServices, [
+    "google_review",
+    "facebook",
+    "youtube",
+    "x_twitter",
+    "social_link",
+  ]);
+  assert.equal(
+    extendedParsed.facebook?.url,
+    "https://www.facebook.com/spicerouteofficial"
+  );
+  assert.equal(
+    extendedParsed.youtube?.url,
+    "https://www.youtube.com/@spiceroutekitchen"
+  );
+  assert.equal(extendedParsed.xTwitter?.url, "https://x.com/spiceroute_in");
+  assert.equal(extendedParsed.customSocial?.label, "LinkedIn");
+  assert.equal(
+    extendedParsed.customSocial?.url,
+    "https://linkedin.com/company/spice-route"
+  );
 });

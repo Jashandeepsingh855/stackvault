@@ -6,12 +6,18 @@ import {
   Contact2,
   Globe,
   IndianRupee,
+  Link2,
   MessageSquare,
+  Play,
+  Share2,
   Star,
 } from "lucide-react";
 import {
   ALL_IN_ONE_SERVICES,
+  normalizeFacebookProfile,
   normalizeInstagramProfile,
+  normalizeTwitterProfile,
+  normalizeYouTubeProfile,
   type AllInOneHubInput,
   type AllInOneServiceId,
   type ResolvedAllInOneHub,
@@ -32,6 +38,11 @@ export interface AllInOneHubFormState {
   whatsappPhone: string;
   whatsappMessage: string;
   instagramHandleOrUrl: string;
+  facebookInput: string;
+  youtubeInput: string;
+  twitterInput: string;
+  socialLabel: string;
+  socialUrl: string;
   upiId: string;
   upiPayeeName: string;
   upiAmount: string;
@@ -54,6 +65,11 @@ export const INITIAL_ALL_IN_ONE_STATE: AllInOneHubFormState = {
   whatsappPhone: "+91 ",
   whatsappMessage: "Hi! I scanned your QR standee and would like to connect.",
   instagramHandleOrUrl: "",
+  facebookInput: "",
+  youtubeInput: "",
+  twitterInput: "",
+  socialLabel: "",
+  socialUrl: "",
   upiId: "",
   upiPayeeName: "",
   upiAmount: "",
@@ -97,6 +113,11 @@ export function hubPayloadToFormState(
     whatsappMessage:
       parsed.whatsapp?.message ?? INITIAL_ALL_IN_ONE_STATE.whatsappMessage,
     instagramHandleOrUrl: parsed.instagram ? `@${parsed.instagram.username}` : "",
+    facebookInput: parsed.facebook?.url ?? "",
+    youtubeInput: parsed.youtube?.url ?? "",
+    twitterInput: parsed.xTwitter?.url ?? "",
+    socialLabel: parsed.customSocial?.label ?? "",
+    socialUrl: parsed.customSocial?.url ?? "",
     upiId: parsed.upi?.upiId ?? "",
     upiPayeeName: parsed.upi?.payeeName ?? "",
     upiAmount: parsed.upi?.fixedAmount ?? "",
@@ -130,6 +151,11 @@ export function hubFormToInput(
     whatsappPhone: effectiveWhatsappPhone,
     whatsappMessage: form.whatsappMessage,
     instagramHandleOrUrl: form.instagramHandleOrUrl,
+    facebookInput: form.facebookInput,
+    youtubeInput: form.youtubeInput,
+    twitterInput: form.twitterInput,
+    socialLabel: form.socialLabel,
+    socialUrl: form.socialUrl,
     upiId: form.upiId,
     upiPayeeName: form.upiPayeeName,
     upiAmount: form.upiAmount,
@@ -144,6 +170,10 @@ const SERVICE_ICONS: Record<AllInOneServiceId, typeof Star> = {
   contact: Contact2,
   whatsapp: MessageSquare,
   instagram: AtSign,
+  facebook: Share2,
+  youtube: Play,
+  x_twitter: AtSign,
+  social_link: Link2,
   upi: IndianRupee,
   website: Globe,
 };
@@ -153,6 +183,10 @@ const SERVICE_ICON_ACCENTS: Record<AllInOneServiceId, string> = {
   contact: "text-[#0F766E]",
   whatsapp: "text-[#0F766E]",
   instagram: "text-[#BE185D]",
+  facebook: "text-[#1D4ED8]",
+  youtube: "text-[#DC2626]",
+  x_twitter: "text-[#151617]",
+  social_link: "text-[#151617]",
   upi: "text-[#151617]",
   website: "text-[#151617]",
 };
@@ -177,6 +211,9 @@ export function AllInOneHubBuilder({
     (s) => s.id !== "upi" || enabledSet.has("upi")
   );
   const igPreview = normalizeInstagramProfile(value.instagramHandleOrUrl);
+  const fbPreview = normalizeFacebookProfile(value.facebookInput);
+  const ytPreview = normalizeYouTubeProfile(value.youtubeInput);
+  const twPreview = normalizeTwitterProfile(value.twitterInput);
 
   function renderServiceBody(serviceId: AllInOneServiceId) {
     switch (serviceId) {
@@ -307,6 +344,89 @@ export function AllInOneHubBuilder({
                 → {igPreview.url}
               </p>
             )}
+          </div>
+        );
+
+      case "facebook":
+        return (
+          <div className="space-y-1.5">
+            <input
+              type="text"
+              required
+              aria-label="Facebook Page Handle or URL"
+              value={value.facebookInput}
+              onChange={(e) => onChange({ facebookInput: e.target.value })}
+              placeholder="royalspicekitchen or https://facebook.com/royalspicekitchen"
+              className="w-full px-3.5 py-2 rounded-xl font-mono text-xs text-[#151617] bg-[#F4F5F4] border border-[#E6E8E7] focus:bg-white focus:border-[#151617] focus:outline-none"
+            />
+            {fbPreview && (
+              <p className="text-[11px] font-mono text-[#0F766E]">
+                → {fbPreview.url}
+              </p>
+            )}
+          </div>
+        );
+
+      case "youtube":
+        return (
+          <div className="space-y-1.5">
+            <input
+              type="text"
+              required
+              aria-label="YouTube Handle or URL"
+              value={value.youtubeInput}
+              onChange={(e) => onChange({ youtubeInput: e.target.value })}
+              placeholder="@royalspicekitchen or https://youtube.com/@royalspicekitchen"
+              className="w-full px-3.5 py-2 rounded-xl font-mono text-xs text-[#151617] bg-[#F4F5F4] border border-[#E6E8E7] focus:bg-white focus:border-[#151617] focus:outline-none"
+            />
+            {ytPreview && (
+              <p className="text-[11px] font-mono text-[#0F766E]">
+                → {ytPreview.url}
+              </p>
+            )}
+          </div>
+        );
+
+      case "x_twitter":
+        return (
+          <div className="space-y-1.5">
+            <input
+              type="text"
+              required
+              aria-label="X or Twitter Handle or URL"
+              value={value.twitterInput}
+              onChange={(e) => onChange({ twitterInput: e.target.value })}
+              placeholder="@royalspice or https://x.com/royalspice"
+              className="w-full px-3.5 py-2 rounded-xl font-mono text-xs text-[#151617] bg-[#F4F5F4] border border-[#E6E8E7] focus:bg-white focus:border-[#151617] focus:outline-none"
+            />
+            {twPreview && (
+              <p className="text-[11px] font-mono text-[#0F766E]">
+                → {twPreview.url}
+              </p>
+            )}
+          </div>
+        );
+
+      case "social_link":
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <input
+              type="text"
+              aria-label="Custom Social Label"
+              value={value.socialLabel}
+              onChange={(e) => onChange({ socialLabel: e.target.value })}
+              placeholder="Label (e.g. LinkedIn, TikTok)"
+              className="w-full px-3 py-2 rounded-xl text-xs text-[#151617] bg-[#F4F5F4] border border-[#E6E8E7] focus:bg-white focus:border-[#151617] focus:outline-none"
+            />
+            <input
+              type="url"
+              required
+              aria-label="Custom Social URL"
+              value={value.socialUrl}
+              onChange={(e) => onChange({ socialUrl: e.target.value })}
+              placeholder="https://linkedin.com/company/... *"
+              className="w-full px-3 py-2 rounded-xl font-mono text-xs text-[#151617] bg-[#F4F5F4] border border-[#E6E8E7] focus:bg-white focus:border-[#151617] focus:outline-none"
+            />
           </div>
         );
 

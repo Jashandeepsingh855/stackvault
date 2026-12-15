@@ -59,6 +59,7 @@ import {
   type WifiSecurityType,
 } from "@/lib/qr-modes";
 import { createClient } from "@/lib/supabase/client";
+import { purgeClientEdgeCache } from "@/lib/edge-cache";
 import { toCanonicalMediaReference } from "@/lib/media";
 import { exportBlobFile } from "@/lib/file-download";
 import { downloadPrintReadyQrPng } from "@/lib/qr";
@@ -762,6 +763,7 @@ export function CardCreatorClient({
         throw error;
       }
 
+      purgeClientEdgeCache("card", [finalSlug]);
       showToast(`${modeMeta.label} saved cleanly to cloud!`);
       router.push("/dashboard");
       router.refresh();

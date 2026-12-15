@@ -1,0 +1,252 @@
+name: Daily Encrypted QR Backup
+
+on:
+  schedule:
+    - cron: "0 2 * * *" # 02:00 UTC daily
+  workflow_dispatch:
+    inputs:
+      skip_upload:
+        description: "Build & verify encrypted archive without uploading (dry run)"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: qrnova-daily-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Export, Encrypt & Retain Backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install PostgreSQL 17 client, GPG & rclone
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnupg lsb-release wget rclone
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo wget -qO /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | \
+            sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
+
+      - name: Validate backup secrets & runtime config
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          GOOGLE_DRIVE_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
+          GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON }}
+          SKIP_UPLOAD: ${{ inputs.skip_upload }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Missing SUPABASE_DB_URL secret (use Supabase Session Pooler URI)."
+            exit 1
+          fi
+          if [ -z "$BACKUP_ENCRYPTION_PASSPHRASE" ]; then
+            echo "::error::Missing BACKUP_ENCRYPTION_PASSPHRASE secret."
+            exit 1
+          fi
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "::error::Missing SUPABASE_URL (or NEXT_PUBLIC_SUPABASE_URL) or SUPABASE_SERVICE_ROLE_KEY for business-logos export."
+            exit 1
+          fi
+
+          HAS_R2="false"
+          if [ -n "$R2_ACCOUNT_ID" ] && [ -n "$R2_ACCESS_KEY_ID" ] && [ -n "$R2_SECRET_ACCESS_KEY" ]; then
+            HAS_R2="true"
+          fi
+
+          HAS_GDRIVE="false"
+          if [ -n "$GOOGLE_DRIVE_FOLDER_ID" ] && [ -n "$GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON" ]; then
+            HAS_GDRIVE="true"
+          fi
+
+          if [ "$SKIP_UPLOAD" != "true" ] && [ "$HAS_R2" = "false" ] && [ "$HAS_GDRIVE" = "false" ]; then
+            echo "::error::Configure Cloudflare R2 secrets or Google Drive secrets before running backups."
+            exit 1
+          fi
+
+          echo "HAS_R2=$HAS_R2" >> "$GITHUB_ENV"
+          echo "HAS_GDRIVE=$HAS_GDRIVE" >> "$GITHUB_ENV"
+          TIMESTAMP="$(date -u +%Y-%m-%d_%H%M%S)"
+          echo "BACKUP_STAMP=$TIMESTAMP" >> "$GITHUB_ENV"
+          echo "BACKUP_FILE=${TIMESTAMP}_qrnova_qr_backup.tar.gz.gpg" >> "$GITHUB_ENV"
+
+      - name: Export PostgreSQL dump, QR table JSON snapshots & business-logos storage
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          WORK_DIR="$RUNNER_TEMP/qrnova-backup-work"
+          rm -rf "$WORK_DIR"
+          mkdir -p "$WORK_DIR/json" "$WORK_DIR/storage"
+
+          # 1. Full PostgreSQL custom-format dump (includes public.cards, slug_aliases, clients, admin_audit_logs, admin_users, etc.)
+          pg_dump --format=custom --no-owner --no-privileges \
+            --dbname="$SUPABASE_DB_URL" \
+            --file="$WORK_DIR/postgres.dump"
+
+          # 2. Structured JSON snapshots for critical QR tables
+          for tbl in cards slug_aliases clients admin_audit_logs; do
+            psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -Atqc \
+              "SELECT coalesce(json_agg(t), '[]'::json) FROM (SELECT * FROM public.${tbl} ORDER BY created_at DESC) t;" \
+              > "$WORK_DIR/json/${tbl}.json"
+          done
+
+          # 3. Export business-logos bucket objects preserving <user_id>/<filename> layout
+          node scripts/backup-storage-logos.mjs "$WORK_DIR/storage"
+
+          # 4. Write backup manifest metadata
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const workDir = process.argv[1];
+            const counts = {};
+            for (const tbl of ["cards", "slug_aliases", "clients", "admin_audit_logs"]) {
+              const rows = JSON.parse(fs.readFileSync(path.join(workDir, "json", `${tbl}.json`), "utf8"));
+              counts[tbl] = Array.isArray(rows) ? rows.length : 0;
+            }
+            const storageManifest = JSON.parse(
+              fs.readFileSync(path.join(workDir, "storage", "storage-manifest.json"), "utf8")
+            );
+            const manifest = {
+              createdAtUtc: new Date().toISOString(),
+              gitSha: process.env.GITHUB_SHA || "unknown",
+              dumpBytes: fs.statSync(path.join(workDir, "postgres.dump")).size,
+              tableCounts: counts,
+              storage: storageManifest,
+            };
+            fs.writeFileSync(path.join(workDir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
+            console.log("Backup manifest:", JSON.stringify(manifest));
+          ' "$WORK_DIR"
+
+      - name: Compress, encrypt (AES-256 GPG) & verify integrity
+        env:
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          WORK_DIR="$RUNNER_TEMP/qrnova-backup-work"
+          OUT_DIR="$RUNNER_TEMP/qrnova-backup-out"
+          mkdir -p "$OUT_DIR"
+
+          RAW_TAR="$OUT_DIR/archive.tar.gz"
+          ENC_FILE="$OUT_DIR/$BACKUP_FILE"
+          SHA_FILE="${ENC_FILE}.sha256"
+
+          tar -czf "$RAW_TAR" -C "$WORK_DIR" .
+          test -s "$RAW_TAR"
+
+          printf '%s' "$BACKUP_ENCRYPTION_PASSPHRASE" | gpg \
+            --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 \
+            --output "$ENC_FILE" "$RAW_TAR"
+
+          rm -f "$RAW_TAR"
+          test -s "$ENC_FILE"
+
+          ENC_SIZE=$(stat -c%s "$ENC_FILE")
+          if [ "$ENC_SIZE" -lt 256 ]; then
+            echo "::error::Encrypted backup archive is unexpectedly tiny ($ENC_SIZE bytes)."
+            exit 1
+          fi
+
+          (cd "$OUT_DIR" && sha256sum "$BACKUP_FILE" > "${BACKUP_FILE}.sha256")
+          test -s "$SHA_FILE"
+
+          # Verify SHA-256 and round-trip decryption listing before upload
+          (cd "$OUT_DIR" && sha256sum -c "${BACKUP_FILE}.sha256")
+          printf '%s' "$BACKUP_ENCRYPTION_PASSPHRASE" | gpg \
+            --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --decrypt "$ENC_FILE" | tar -tzf - > /dev/null
+
+          echo "Verified encrypted archive $BACKUP_FILE ($ENC_SIZE bytes)."
+
+      - name: Upload to Cloudflare R2 & enforce 30-day retention
+        if: ${{ inputs.skip_upload != true && env.HAS_R2 == 'true' }}
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          RCLONE_CONFIG_R2_ACL: private
+          R2_BUCKET: ${{ secrets.R2_BUCKET_NAME || 'qrnova-backups' }}
+        run: |
+          OUT_DIR="$RUNNER_TEMP/qrnova-backup-out"
+          rclone copyto "$OUT_DIR/$BACKUP_FILE" "r2:${R2_BUCKET}/daily/${BACKUP_FILE}"
+          rclone copyto "$OUT_DIR/${BACKUP_FILE}.sha256" "r2:${R2_BUCKET}/daily/${BACKUP_FILE}.sha256"
+          rclone delete --min-age 30d "r2:${R2_BUCKET}/daily"
+          echo "Uploaded to R2 (${R2_BUCKET}/daily/${BACKUP_FILE}) and pruned >30d files."
+
+      - name: Upload to Private Google Drive & enforce 30-day retention
+        if: ${{ inputs.skip_upload != true && env.HAS_GDRIVE == 'true' }}
+        env:
+          GOOGLE_DRIVE_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
+          GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          OUT_DIR="$RUNNER_TEMP/qrnova-backup-out"
+          SA_FILE="$RUNNER_TEMP/gdrive-sa.json"
+          umask 077
+          printf '%s' "$GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON" > "$SA_FILE"
+
+          export RCLONE_CONFIG_GDRIVE_TYPE=drive
+          export RCLONE_CONFIG_GDRIVE_SCOPE=drive.file
+          export RCLONE_CONFIG_GDRIVE_SERVICE_ACCOUNT_FILE="$SA_FILE"
+          export RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID="$GOOGLE_DRIVE_FOLDER_ID"
+
+          rclone copyto "$OUT_DIR/$BACKUP_FILE" "gdrive:${BACKUP_FILE}"
+          rclone copyto "$OUT_DIR/${BACKUP_FILE}.sha256" "gdrive:${BACKUP_FILE}.sha256"
+          rclone delete --min-age 30d "gdrive:"
+          rm -f "$SA_FILE"
+          echo "Uploaded to Google Drive folder (${GOOGLE_DRIVE_FOLDER_ID}) and pruned >30d files."
+
+      - name: Clean up runner workspace files
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/qrnova-backup-work" "$RUNNER_TEMP/qrnova-backup-out" "$RUNNER_TEMP/gdrive-sa.json"
+
+      - name: Send failure alert notification
+        if: failure()
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          MSG="QRNova daily encrypted backup FAILED at $(date -u +%Y-%m-%dT%H:%M:%SZ). Inspect logs: ${RUN_URL}"
+
+          if [ -n "$ALERT_WEBHOOK_URL" ]; then
+            if printf '%s' "$ALERT_WEBHOOK_URL" | grep -qiE "discord(app)?\.com/api/webhooks"; then
+              PAYLOAD=$(node -e 'console.log(JSON.stringify({ content: process.argv[1] }))' "$MSG")
+            else
+              PAYLOAD=$(node -e 'console.log(JSON.stringify({ text: process.argv[1], message: process.argv[1] }))' "$MSG")
+            fi
+            curl -fsSL -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$ALERT_WEBHOOK_URL" || true
+          fi
+
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+            curl -fsSL -X POST \
+              -d "chat_id=${TELEGRAM_CHAT_ID}" \
+              --data-urlencode "text=${MSG}" \
+              "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" || true
+          fi

@@ -12,7 +12,7 @@ import {
 test("buildQrEdgeCacheKey normalizes slugs cleanly", () => {
   assert.equal(
     buildQrEdgeCacheKey("card", "  Cafe-One "),
-    "https://qr-cache.internal/v1/card/cafe-one"
+    "https://qr-cache.internal/v2/card/cafe-one"
   );
   assert.throws(() => buildQrEdgeCacheKey("card", "   "));
 });

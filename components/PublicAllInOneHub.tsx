@@ -9,10 +9,13 @@ import {
   Download,
   Globe,
   IndianRupee,
+  Link2,
   Mail,
   MapPin,
   MessageSquare,
   Phone,
+  Play,
+  Share2,
   Star,
   ChevronDown,
 } from "lucide-react";
@@ -471,6 +474,104 @@ export function PublicAllInOneHub({
           )}
         </div>
       )}
+
+      {/* Extended Social Channels */}
+      {(() => {
+        const extraSocialLinks = [
+          hub.facebook && {
+            key: "facebook",
+            label: "Facebook",
+            sub: hub.facebook.displayHandle,
+            url: hub.facebook.url,
+            icon: Share2,
+            badgeClass: "bg-[#E7F0FF] text-[#1D4ED8]",
+          },
+          hub.youtube && {
+            key: "youtube",
+            label: "YouTube",
+            sub: hub.youtube.displayHandle,
+            url: hub.youtube.url,
+            icon: Play,
+            badgeClass: "bg-[#FEE2E2] text-[#DC2626]",
+          },
+          hub.xTwitter && {
+            key: "x_twitter",
+            label: "X / Twitter",
+            sub: hub.xTwitter.displayHandle,
+            url: hub.xTwitter.url,
+            icon: AtSign,
+            badgeClass: "bg-[#EAECEB] text-[#151617]",
+          },
+          hub.customSocial && {
+            key: "social_link",
+            label: hub.customSocial.label,
+            sub: hub.customSocial.url.replace(/^https?:\/\//, ""),
+            url: hub.customSocial.url,
+            icon: Link2,
+            badgeClass: "bg-[#F5E0C0] text-[#151617]",
+          },
+        ].filter(Boolean) as Array<{
+          key: string;
+          label: string;
+          sub: string;
+          url: string;
+          icon: typeof Share2;
+          badgeClass: string;
+        }>;
+
+        if (extraSocialLinks.length === 0) return null;
+
+        return (
+          <div
+            data-reveal-hero
+            className={`grid gap-2.5 ${
+              extraSocialLinks.length > 1 && !embedded
+                ? "grid-cols-2"
+                : "grid-cols-1"
+            }`}
+          >
+            {extraSocialLinks.map((social, idx) => {
+              const Icon = social.icon;
+              const spanFull =
+                extraSocialLinks.length > 1 &&
+                !embedded &&
+                extraSocialLinks.length % 2 === 1 &&
+                idx === extraSocialLinks.length - 1;
+              return (
+                <a
+                  key={social.key}
+                  href={social.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`tr-card-lift bg-white rounded-[22px] border border-[#E6E8E7] px-3.5 py-3 flex items-center justify-between gap-2 min-w-0 ${
+                    spanFull ? "col-span-2" : ""
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                    <span
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${social.badgeClass}`}
+                    >
+                      <Icon className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-[#151617] truncate">
+                        {social.label}
+                      </p>
+                      <p className="text-[10px] text-[#6A6D6B] truncate font-mono">
+                        {social.sub}
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowUpRight
+                    className="w-3.5 h-3.5 text-[#6A6D6B] shrink-0"
+                    aria-hidden="true"
+                  />
+                </a>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {/* Website / Menu Row */}
       {hub.website && (

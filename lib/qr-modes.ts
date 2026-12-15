@@ -62,6 +62,10 @@ export type AllInOneServiceId =
   | "contact"
   | "whatsapp"
   | "instagram"
+  | "facebook"
+  | "youtube"
+  | "x_twitter"
+  | "social_link"
   | "upi"
   | "website";
 
@@ -98,6 +102,30 @@ export const ALL_IN_ONE_SERVICES: AllInOneServiceMeta[] = [
     description: "Opens client @handle profile",
   },
   {
+    id: "facebook",
+    label: "Facebook Page",
+    shortLabel: "Facebook",
+    description: "Opens client Facebook page",
+  },
+  {
+    id: "youtube",
+    label: "YouTube Channel",
+    shortLabel: "YouTube",
+    description: "Opens channel or featured video",
+  },
+  {
+    id: "x_twitter",
+    label: "X / Twitter",
+    shortLabel: "X / Twitter",
+    description: "Opens @handle or profile URL",
+  },
+  {
+    id: "social_link",
+    label: "Custom Social Link",
+    shortLabel: "Social Link",
+    description: "LinkedIn, TikTok, Threads, or custom link",
+  },
+  {
     id: "upi",
     label: "UPI Payment",
     shortLabel: "UPI Pay",
@@ -125,6 +153,11 @@ export interface AllInOneHubInput {
   whatsappPhone?: string;
   whatsappMessage?: string;
   instagramHandleOrUrl?: string;
+  facebookInput?: string;
+  youtubeInput?: string;
+  twitterInput?: string;
+  socialLabel?: string;
+  socialUrl?: string;
   upiId?: string;
   upiPayeeName?: string;
   upiAmount?: string;
@@ -291,6 +324,99 @@ export function normalizeInstagramProfile(raw: string): {
     username,
     url: `https://instagram.com/${username}`,
   };
+}
+
+interface SocialPlatformNormalizeOptions {
+  allowedHostSuffixes: string[];
+  baseUrlPrefix: string;
+  handlePattern: RegExp;
+  displayPrefix: string;
+}
+
+function normalizeSocialPlatformProfile(
+  raw: string,
+  options: SocialPlatformNormalizeOptions
+): { displayHandle: string; url: string } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const looksLikeUrl =
+    /^https?:\/\//i.test(trimmed) ||
+    /^[a-z0-9.-]+\.[a-z]{2,}\//i.test(trimmed) ||
+    trimmed.includes("/");
+
+  if (looksLikeUrl) {
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !/^https?:\/\//i.test(trimmed)) {
+      return null;
+    }
+    const safe = normalizeDestinationUrl(trimmed);
+    if (!safe) return null;
+    try {
+      const parsed = new URL(safe);
+      const host = parsed.hostname.toLowerCase();
+      const allowed = options.allowedHostSuffixes.some(
+        (suffix) => host === suffix || host.endsWith(`.${suffix}`)
+      );
+      if (!allowed) return null;
+      const firstSegment =
+        parsed.pathname
+          .split("/")
+          .map((s) => s.trim())
+          .filter(Boolean)[0] ?? host;
+      return {
+        displayHandle: firstSegment,
+        url: safe,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  const handle = trimmed.replace(/^@+/, "");
+  if (!options.handlePattern.test(handle)) {
+    return null;
+  }
+
+  return {
+    displayHandle: `${options.displayPrefix}${handle}`,
+    url: `${options.baseUrlPrefix}${encodeURIComponent(handle)}`,
+  };
+}
+
+/** Normalize @handle, page name, or facebook.com URL safely. */
+export function normalizeFacebookProfile(
+  raw: string
+): { displayHandle: string; url: string } | null {
+  return normalizeSocialPlatformProfile(raw, {
+    allowedHostSuffixes: ["facebook.com", "fb.com", "fb.me"],
+    baseUrlPrefix: "https://www.facebook.com/",
+    handlePattern: /^[a-zA-Z0-9._-]{1,80}$/,
+    displayPrefix: "",
+  });
+}
+
+/** Normalize @handle or youtube.com / youtu.be URL safely. */
+export function normalizeYouTubeProfile(
+  raw: string
+): { displayHandle: string; url: string } | null {
+  return normalizeSocialPlatformProfile(raw, {
+    allowedHostSuffixes: ["youtube.com", "youtu.be"],
+    baseUrlPrefix: "https://www.youtube.com/@",
+    handlePattern: /^[a-zA-Z0-9._-]{2,60}$/,
+    displayPrefix: "@",
+  });
+}
+
+/** Normalize @handle or x.com / twitter.com URL safely. */
+export function normalizeTwitterProfile(
+  raw: string
+): { displayHandle: string; url: string } | null {
+  return normalizeSocialPlatformProfile(raw, {
+    allowedHostSuffixes: ["x.com", "twitter.com"],
+    baseUrlPrefix: "https://x.com/",
+    handlePattern: /^[a-zA-Z0-9_]{1,30}$/,
+    displayPrefix: "@",
+  });
 }
 
 /** Normalize website URL or @instagram handle cleanly for vCard URL field. */
@@ -618,6 +744,22 @@ export interface ResolvedAllInOneHub {
     username: string;
     url: string;
   };
+  facebook?: {
+    displayHandle: string;
+    url: string;
+  };
+  youtube?: {
+    displayHandle: string;
+    url: string;
+  };
+  xTwitter?: {
+    displayHandle: string;
+    url: string;
+  };
+  customSocial?: {
+    label: string;
+    url: string;
+  };
   upi?: {
     upiId: string;
     payeeName: string;
@@ -690,6 +832,57 @@ export function validateAllInOneHub(input: AllInOneHubInput): AllInOneValidation
       };
     }
     resolved.instagram = ig;
+  }
+
+  if (enabledSet.has("facebook")) {
+    const fb = normalizeFacebookProfile(input.facebookInput ?? "");
+    if (!fb) {
+      return {
+        isValid: false,
+        validationMessage: "Enter a valid Facebook page handle or facebook.com URL.",
+        sanitized: null,
+      };
+    }
+    resolved.facebook = fb;
+  }
+
+  if (enabledSet.has("youtube")) {
+    const yt = normalizeYouTubeProfile(input.youtubeInput ?? "");
+    if (!yt) {
+      return {
+        isValid: false,
+        validationMessage: "Enter a valid YouTube @handle or youtube.com URL.",
+        sanitized: null,
+      };
+    }
+    resolved.youtube = yt;
+  }
+
+  if (enabledSet.has("x_twitter")) {
+    const tw = normalizeTwitterProfile(input.twitterInput ?? "");
+    if (!tw) {
+      return {
+        isValid: false,
+        validationMessage: "Enter a valid X / Twitter @handle or x.com URL.",
+        sanitized: null,
+      };
+    }
+    resolved.xTwitter = tw;
+  }
+
+  if (enabledSet.has("social_link")) {
+    const su = normalizeDestinationUrl(input.socialUrl ?? "");
+    if (!su) {
+      return {
+        isValid: false,
+        validationMessage: "Enter a valid Custom Social URL.",
+        sanitized: null,
+      };
+    }
+    resolved.customSocial = {
+      label: input.socialLabel?.trim() || "Follow Us",
+      url: su,
+    };
   }
 
   if (enabledSet.has("whatsapp")) {
@@ -810,6 +1003,23 @@ export function serializeAllInOneHubPayload(input: AllInOneHubInput): string | n
     params.set("ig", sanitized.instagram.username);
   }
 
+  if (sanitized.facebook) {
+    params.set("fb", sanitized.facebook.url);
+  }
+
+  if (sanitized.youtube) {
+    params.set("yt", sanitized.youtube.url);
+  }
+
+  if (sanitized.xTwitter) {
+    params.set("tw", sanitized.xTwitter.url);
+  }
+
+  if (sanitized.customSocial) {
+    params.set("sl", sanitized.customSocial.label);
+    params.set("su", sanitized.customSocial.url);
+  }
+
   if (sanitized.upi) {
     params.set("ui", sanitized.upi.upiId);
     params.set("un", sanitized.upi.payeeName);
@@ -851,6 +1061,11 @@ export function parseAllInOneHubPayload(raw: string): ResolvedAllInOneHub | null
       whatsappPhone: params.get("wp") ?? undefined,
       whatsappMessage: params.get("wm") ?? undefined,
       instagramHandleOrUrl: params.get("ig") ?? undefined,
+      facebookInput: params.get("fb") ?? undefined,
+      youtubeInput: params.get("yt") ?? undefined,
+      twitterInput: params.get("tw") ?? undefined,
+      socialLabel: params.get("sl") ?? undefined,
+      socialUrl: params.get("su") ?? undefined,
       upiId: params.get("ui") ?? undefined,
       upiPayeeName: params.get("un") ?? undefined,
       upiAmount: params.get("ua") ?? undefined,

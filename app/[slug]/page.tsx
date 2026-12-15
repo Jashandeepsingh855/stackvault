@@ -104,15 +104,22 @@ export default async function DynamicSlugRedirectPage({
   const edgeCacheEnabled = isEdgeQrCacheEnabledValue(
     await readServerEnvVar("ENABLE_EDGE_QR_CACHE")
   );
-  let card: ResolvedSlugCard | null = await getCachedQrPayload<ResolvedSlugCard>(
+  type CachedSlugResolution =
+    | { kind: "card"; card: ResolvedSlugCard }
+    | { kind: "alias"; targetSlug: string };
+
+  const cachedResolution = await getCachedQrPayload<CachedSlugResolution>(
     "card",
     slug,
     edgeCacheEnabled
   );
-  let aliasRedirectSlug: string | null = null;
-  const resolvedFromCache = Boolean(card);
+  let card: ResolvedSlugCard | null =
+    cachedResolution?.kind === "card" ? cachedResolution.card : null;
+  let aliasRedirectSlug: string | null =
+    cachedResolution?.kind === "alias" ? cachedResolution.targetSlug : null;
+  const resolvedFromCache = Boolean(cachedResolution);
 
-  if (!card) {
+  if (!cachedResolution) {
     let supabase: ReturnType<typeof getPublicSupabase> = null;
     try {
       supabase = getPublicSupabase();
@@ -178,6 +185,14 @@ export default async function DynamicSlugRedirectPage({
   }
 
   if (aliasRedirectSlug) {
+    if (!resolvedFromCache && edgeCacheEnabled) {
+      await setCachedQrPayload<CachedSlugResolution>(
+        "card",
+        slug,
+        { kind: "alias", targetSlug: aliasRedirectSlug },
+        true
+      );
+    }
     permanentRedirect(`/${aliasRedirectSlug}`);
   }
 
@@ -185,7 +200,12 @@ export default async function DynamicSlugRedirectPage({
 
   if (card && effectiveStatus === "active") {
     if (!resolvedFromCache && edgeCacheEnabled) {
-      await setCachedQrPayload("card", slug, card, true);
+      await setCachedQrPayload<CachedSlugResolution>(
+        "card",
+        slug,
+        { kind: "card", card },
+        true
+      );
     }
 
     const destination = typeof card.destination_url === "string" ? card.destination_url : "";

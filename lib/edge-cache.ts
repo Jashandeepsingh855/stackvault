@@ -19,7 +19,7 @@ export function buildQrEdgeCacheKey(kind: QrCacheKind, slug: string): string {
   if (!normalized) {
     throw new Error("Cache slug must not be empty.");
   }
-  return `https://qr-cache.internal/v1/${kind}/${encodeURIComponent(normalized)}`;
+  return `https://qr-cache.internal/v2/${kind}/${encodeURIComponent(normalized)}`;
 }
 
 export function isEdgeQrCacheEnabledValue(
