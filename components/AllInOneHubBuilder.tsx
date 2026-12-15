@@ -43,7 +43,7 @@ export interface AllInOneHubFormState {
 export const INITIAL_ALL_IN_ONE_STATE: AllInOneHubFormState = {
   businessName: "",
   tagline: "",
-  enabledServices: ["google_review", "contact", "whatsapp", "instagram", "upi"],
+  enabledServices: ["google_review", "contact", "whatsapp", "instagram"],
   googleReviewUrl: "",
   contactName: "",
   contactPhone: "+91 ",
@@ -173,6 +173,9 @@ export function AllInOneHubBuilder({
   variant = "chips",
 }: AllInOneHubBuilderProps) {
   const enabledSet = new Set(value.enabledServices);
+  const visibleServices = ALL_IN_ONE_SERVICES.filter(
+    (s) => s.id !== "upi" || enabledSet.has("upi")
+  );
   const igPreview = normalizeInstagramProfile(value.instagramHandleOrUrl);
 
   function renderServiceBody(serviceId: AllInOneServiceId) {
@@ -428,7 +431,7 @@ export function AllInOneHubBuilder({
       {variant === "rows" ? (
         /* Modular Individual Service Rows with Instant On/Off Toggle Switches */
         <div className="space-y-2.5">
-          {ALL_IN_ONE_SERVICES.map((service) => {
+          {visibleServices.map((service) => {
             const Icon = SERVICE_ICONS[service.id];
             const enabled = enabledSet.has(service.id);
             return (
@@ -502,7 +505,7 @@ export function AllInOneHubBuilder({
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
-              {ALL_IN_ONE_SERVICES.map((service) => {
+              {visibleServices.map((service) => {
                 const Icon = SERVICE_ICONS[service.id];
                 const checked = enabledSet.has(service.id);
                 return (

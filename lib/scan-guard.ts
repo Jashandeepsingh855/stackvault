@@ -1,8 +1,68 @@
 export const SCAN_COOKIE_NAME = "qrnova_scans";
 export const SCAN_SKIP_HEADER = "x-qrnova-skip-scan";
 export const SCAN_ALLOW_HEADER = "x-qrnova-allow-scan";
-export const SCAN_COOLDOWN_SECONDS = 60 * 60 * 24; // 24 hours per browser per QR/menu
+export const SCAN_COOLDOWN_SECONDS = 60 * 60; // 1 hour per browser per QR/menu
 export const MAX_SCAN_COOKIE_ENTRIES = 25;
+export const SCAN_RATE_WINDOW_MS = 60 * 1000; // 1 minute rolling window
+export const SCAN_RATE_MAX_REQUESTS = 10; // max counted hits per IP+slug per minute
+const MAX_RATE_BUCKET_KEYS = 2000;
+
+interface RateBucket {
+  count: number;
+  resetAtMs: number;
+}
+
+const scanRateBuckets = new Map<string, RateBucket>();
+
+/** Resolve client IP safely from Cloudflare / reverse-proxy headers for rate limiting. */
+export function extractClientIp(headers: HeaderReader): string {
+  const cfIp = (headers.get("cf-connecting-ip") ?? "").trim();
+  if (cfIp) return cfIp;
+  const xff = (headers.get("x-forwarded-for") ?? "").split(",")[0]?.trim();
+  if (xff) return xff;
+  const realIp = (headers.get("x-real-ip") ?? "").trim();
+  return realIp || "unknown";
+}
+
+/**
+ * Lightweight per-isolate rate limiter on public QR/menu scan increments to
+ * blunt cookie-clearing burst abuse without impacting normal human scanners.
+ */
+export function checkScanRateLimit(
+  headers: HeaderReader,
+  targetKey: string,
+  nowMs = Date.now(),
+  maxRequests = SCAN_RATE_MAX_REQUESTS,
+  windowMs = SCAN_RATE_WINDOW_MS
+): boolean {
+  const ip = extractClientIp(headers);
+  const bucketKey = `${ip}::${targetKey}`;
+
+  if (scanRateBuckets.size >= MAX_RATE_BUCKET_KEYS) {
+    for (const [k, b] of scanRateBuckets.entries()) {
+      if (b.resetAtMs <= nowMs) {
+        scanRateBuckets.delete(k);
+      }
+    }
+    if (scanRateBuckets.size >= MAX_RATE_BUCKET_KEYS) {
+      const oldestKey = scanRateBuckets.keys().next().value;
+      if (oldestKey) scanRateBuckets.delete(oldestKey);
+    }
+  }
+
+  const existing = scanRateBuckets.get(bucketKey);
+  if (!existing || existing.resetAtMs <= nowMs) {
+    scanRateBuckets.set(bucketKey, { count: 1, resetAtMs: nowMs + windowMs });
+    return true;
+  }
+
+  if (existing.count >= maxRequests) {
+    return false;
+  }
+
+  existing.count += 1;
+  return true;
+}
 
 export interface ScanTarget {
   kind: "card" | "menu";
@@ -66,9 +126,7 @@ export function parseTrackableScanTarget(
     if (prefix === "q") {
       return { kind: "card", slug, key: `c.${slug}` };
     }
-    if (prefix === "menu") {
-      return { kind: "menu", slug, key: `m.${slug}` };
-    }
+    // Digital QR menus (/menu/slug) are temporarily disabled
   }
 
   return null;

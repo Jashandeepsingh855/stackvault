@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   ArrowUpRight,
   AtSign,
@@ -17,14 +17,15 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { exportBlobFile } from "@/lib/file-download";
+import { resolvePublicMediaUrl } from "@/lib/media";
 import {
+  buildSafeMailtoHref,
   buildUpiAppLinks,
   buildVCardString,
   type ResolvedAllInOneHub,
   type UpiAppOption,
 } from "@/lib/qr-modes";
 import { UpiAppLogo } from "./UpiAppLogos";
-import { useEditorialReveal } from "@/lib/useEditorialReveal";
 
 interface PublicAllInOneHubProps {
   hub: ResolvedAllInOneHub;
@@ -37,7 +38,6 @@ export function PublicAllInOneHub({
   slug,
   embedded = false,
 }: PublicAllInOneHubProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [showUpiApps, setShowUpiApps] = useState(false);
   const [fallbackApp, setFallbackApp] = useState<UpiAppOption | null>(null);
@@ -50,11 +50,6 @@ export function PublicAllInOneHub({
         note: hub.upi.note,
       })
     : null;
-
-  useEditorialReveal(
-    containerRef,
-    `${slug}-${hub.enabledServices.join(",")}-${embedded ? "emb" : "page"}`
-  );
 
   const initials =
     hub.businessName
@@ -154,7 +149,6 @@ export function PublicAllInOneHub({
 
   const card = (
     <div
-      ref={containerRef}
       className={`w-full bg-[#F4F5F4] rounded-[32px] border border-white/85 shadow-[0_24px_64px_-24px_rgba(21,22,23,0.16)] ${
         embedded ? "p-3.5 space-y-3" : "max-w-md p-4 sm:p-5 space-y-3.5"
       }`}
@@ -165,10 +159,10 @@ export function PublicAllInOneHub({
         className="flex items-center gap-3.5 px-1 pt-0.5 pb-1"
       >
         <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-2xl bg-[#212224] text-[#F5E0C0] flex items-center justify-center overflow-hidden font-heading text-base font-extrabold shrink-0 shadow-xs">
-          {hub.logoUrl ? (
+          {resolvePublicMediaUrl(hub.logoUrl) ? (
             /* eslint-disable-next-line @next/next/no-img-element */
             <img
-              src={hub.logoUrl}
+              src={resolvePublicMediaUrl(hub.logoUrl) ?? undefined}
               alt={hub.businessName}
               className="w-full h-full object-contain bg-white p-1"
             />
@@ -336,9 +330,9 @@ export function PublicAllInOneHub({
             </a>
           </div>
 
-          {hub.contact.email && (
+          {buildSafeMailtoHref(hub.contact.email) && (
             <a
-              href={`mailto:${hub.contact.email}`}
+              href={buildSafeMailtoHref(hub.contact.email) ?? undefined}
               className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F4F5F4] hover:bg-[#EAECEB] text-[11px] transition-colors"
             >
               <span className="inline-flex items-center gap-1.5 text-[#6A6D6B] font-medium">

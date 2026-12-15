@@ -1,17 +1,51 @@
+/** Validate strict http:// or https:// destination URLs cleanly. */
+export function isSafeHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** Reject dangerous URI schemes for logo URLs; allow http/https URLs or relative single-slash paths. */
+export function sanitizeSafeLogoUrl(rawLogo?: string | null): string | null {
+  if (typeof rawLogo !== "string") return null;
+  const trimmed = rawLogo.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return trimmed;
+  }
+  return isSafeHttpUrl(trimmed) ? trimmed : null;
+}
+
+/** Sanitize email strings to prevent CRLF / mailto parameter injection. */
+export function sanitizeSafeEmail(rawEmail?: string | null): string | undefined {
+  if (typeof rawEmail !== "string") return undefined;
+  const trimmed = rawEmail.trim();
+  if (!trimmed || /[\r\n\t\0<>?&]/.test(trimmed)) {
+    return undefined;
+  }
+  if (!/^[^\s@<>?&]+@[^\s@<>?&]+\.[^\s@<>?&]{2,}$/.test(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
+}
+
+/** Build a safe `mailto:` href or return null when the email fails validation. */
+export function buildSafeMailtoHref(rawEmail?: string | null): string | null {
+  const safe = sanitizeSafeEmail(rawEmail);
+  if (!safe) return null;
+  return `mailto:${encodeURIComponent(safe).replace(/%40/gi, "@")}`;
+}
+
 function normalizeDestinationUrl(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
   const candidate = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)
     ? trimmed
     : `https://${trimmed}`;
-  try {
-    const parsed = new URL(candidate);
-    return parsed.protocol === "http:" || parsed.protocol === "https:"
-      ? candidate
-      : null;
-  } catch {
-    return null;
-  }
+  return isSafeHttpUrl(candidate) ? candidate : null;
 }
 
 export type QrModeId =
@@ -368,10 +402,10 @@ export function parseDynamicContactPayload(raw: string): VCardInput | null {
       role: params.get("r")?.trim() || undefined,
       phone,
       whatsapp: params.get("w")?.trim() || undefined,
-      email: params.get("e")?.trim() || undefined,
+      email: sanitizeSafeEmail(params.get("e")),
       websiteOrSocial: params.get("u")?.trim() || undefined,
       cityAddress: params.get("c")?.trim() || undefined,
-      logoUrl: params.get("l")?.trim() || null,
+      logoUrl: sanitizeSafeLogoUrl(params.get("l")),
     };
   } catch {
     return null;
@@ -630,7 +664,7 @@ export function validateAllInOneHub(input: AllInOneHubInput): AllInOneValidation
   const resolved: ResolvedAllInOneHub = {
     businessName,
     tagline: input.tagline?.trim() || undefined,
-    logoUrl: input.logoUrl?.trim() || null,
+    logoUrl: sanitizeSafeLogoUrl(input.logoUrl),
     enabledServices,
   };
 
@@ -728,7 +762,7 @@ export function validateAllInOneHub(input: AllInOneHubInput): AllInOneValidation
       fullName: input.contactName?.trim() || businessName,
       phone,
       role: input.contactRole?.trim() || resolved.tagline || undefined,
-      email: input.contactEmail?.trim() || undefined,
+      email: sanitizeSafeEmail(input.contactEmail),
       cityAddress: input.contactCity?.trim() || undefined,
       whatsappPhone: resolved.whatsapp?.phone,
       instagramUrl: resolved.instagram?.url,
@@ -907,21 +941,23 @@ export function describeCardDestination(destinationUrl: string): CardDestination
     };
   }
 
-  if (/^https?:\/\/(www\.)?instagram\.com\//i.test(destinationUrl)) {
+  const safeHttp = isSafeHttpUrl(destinationUrl);
+
+  if (safeHttp && /^https?:\/\/(www\.)?instagram\.com\//i.test(destinationUrl.trim())) {
     return {
       mode: "instagram",
       modeLabel: "Instagram",
-      displayUrl: destinationUrl.replace(/^https?:\/\//, ""),
+      displayUrl: destinationUrl.trim().replace(/^https?:\/\//i, ""),
       isOfflinePayload: false,
       isHttpLink: true,
     };
   }
 
-  if (/^https?:\/\/wa\.me\//i.test(destinationUrl)) {
+  if (safeHttp && /^https?:\/\/wa\.me\//i.test(destinationUrl.trim())) {
     return {
       mode: "whatsapp",
       modeLabel: "WhatsApp",
-      displayUrl: destinationUrl.replace(/^https?:\/\//, ""),
+      displayUrl: destinationUrl.trim().replace(/^https?:\/\//i, ""),
       isOfflinePayload: false,
       isHttpLink: true,
     };
@@ -930,8 +966,10 @@ export function describeCardDestination(destinationUrl: string): CardDestination
   return {
     mode: "google_review",
     modeLabel: "Google Review",
-    displayUrl: destinationUrl.replace(/^https?:\/\//, ""),
+    displayUrl: safeHttp
+      ? destinationUrl.trim().replace(/^https?:\/\//i, "")
+      : "Invalid or unsafe URL",
     isOfflinePayload: false,
-    isHttpLink: true,
+    isHttpLink: safeHttp,
   };
 }

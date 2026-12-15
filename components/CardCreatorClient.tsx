@@ -59,6 +59,7 @@ import {
   type WifiSecurityType,
 } from "@/lib/qr-modes";
 import { createClient } from "@/lib/supabase/client";
+import { toCanonicalMediaReference } from "@/lib/media";
 import { exportBlobFile } from "@/lib/file-download";
 import { downloadPrintReadyQrPng } from "@/lib/qr";
 import { useOrigin } from "@/lib/useOrigin";
@@ -189,6 +190,10 @@ export function CardCreatorClient({
   const displayHost = origin.replace(/^https?:\/\//, "");
   const cleanSlug = sanitizeSlug(slug) || "your-slug";
   const liveCardUrl = `${origin}/${cleanSlug}`;
+  const creationQrModes = useMemo(
+    () => QR_MODES.filter((m) => m.id !== "upi" && m.id !== "wifi"),
+    []
+  );
   const modeMeta = QR_MODES.find((m) => m.id === activeMode) ?? QR_MODES[0];
 
   // Mode-specific encoded payload & validation computation
@@ -735,7 +740,7 @@ export function CardCreatorClient({
         business_name: resolvedModeState.recordTitle,
         client_phone: resolvedModeState.recordPhone,
         destination_url: resolvedModeState.storageDestination,
-        logo_url: logoUrl,
+        logo_url: toCanonicalMediaReference(logoUrl),
         qr_color: finalColor,
         qr_label: effectiveLabel,
         is_active: true,
@@ -910,9 +915,9 @@ export function CardCreatorClient({
               <div
                 role="tablist"
                 aria-label="QR Generator Mode"
-                className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 rounded-[22px] bg-[#EAECEB]"
+                className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 p-1.5 rounded-[22px] bg-[#EAECEB]"
               >
-                {QR_MODES.map((mode) => {
+                {creationQrModes.map((mode) => {
                   const Icon = MODE_ICONS[mode.id];
                   const isActive = activeMode === mode.id;
                   return (

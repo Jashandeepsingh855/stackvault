@@ -355,3 +355,86 @@ export function resolveReviewLinkFromData(
     message: PASSTHROUGH_FALLBACK_MESSAGE,
   };
 }
+
+export interface ValidatedGoogleFetchOptions {
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  maxHops?: number;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * Perform a bounded manual-redirect HTTP GET that validates `https:` protocol and
+ * `isAllowedGoogleFetchHost()` before the initial fetch and before every 3xx hop (SSRF guard).
+ */
+export async function fetchGoogleUrlWithValidatedRedirects(
+  startUrl: string,
+  options: ValidatedGoogleFetchOptions = {}
+): Promise<{ response: Response; finalUrl: string }> {
+  const maxHops = options.maxHops ?? 5;
+  const timeoutMs = options.timeoutMs ?? 9000;
+  const fetchFn = options.fetchImpl ?? fetch;
+
+  let currentUrl = unwrapGoogleConsentOrContinueUrl(startUrl);
+  let parsed = new URL(currentUrl);
+  if (parsed.protocol === "http:" && isAllowedGoogleFetchHost(parsed.hostname)) {
+    parsed.protocol = "https:";
+    currentUrl = parsed.toString();
+  }
+
+  for (let hop = 0; hop <= maxHops; hop++) {
+    parsed = new URL(currentUrl);
+    if (parsed.protocol !== "https:") {
+      throw new Error(
+        `Blocked non-HTTPS Google fetch protocol: ${parsed.protocol}`
+      );
+    }
+    if (!isAllowedGoogleFetchHost(parsed.hostname)) {
+      throw new Error(
+        `Blocked disallowed Google fetch host: ${parsed.hostname}`
+      );
+    }
+
+    const res = await fetchFn(currentUrl, {
+      method: "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: options.headers,
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      if (!location) {
+        return { response: res, finalUrl: currentUrl };
+      }
+      if (hop === maxHops) {
+        throw new Error(`Exceeded maximum Google redirect hops (${maxHops}).`);
+      }
+
+      const nextParsed = new URL(location, currentUrl);
+      if (nextParsed.protocol !== "https:") {
+        throw new Error(
+          `Blocked non-HTTPS redirect hop: ${nextParsed.protocol}`
+        );
+      }
+      if (!isAllowedGoogleFetchHost(nextParsed.hostname)) {
+        throw new Error(
+          `Blocked redirect hop to disallowed host: ${nextParsed.hostname}`
+        );
+      }
+
+      const unwrappedNext = unwrapGoogleConsentOrContinueUrl(
+        nextParsed.toString()
+      );
+      if (unwrappedNext === currentUrl) {
+        return { response: res, finalUrl: currentUrl };
+      }
+      currentUrl = unwrappedNext;
+      continue;
+    }
+
+    return { response: res, finalUrl: currentUrl };
+  }
+
+  throw new Error(`Exceeded maximum Google redirect hops (${maxHops}).`);
+}

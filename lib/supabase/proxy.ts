@@ -9,17 +9,41 @@ import {
   evaluateScanEligibility,
   parseTrackableScanTarget,
 } from "@/lib/scan-guard";
+import { verifyPlatformAdminSession, type AdminAllowlistConfig } from "./admin";
 import { getSupabaseEnvConfig } from "./config";
 
 const PROTECTED_PREFIXES = [
   "/dashboard",
   "/cards",
   "/menus",
-  "/tracker",
-  "/settings",
 ];
 
-function isProtectedPath(pathname: string): boolean {
+function readMiddlewareEnv(name: string): string {
+  const fromProcess = process.env?.[name];
+  if (typeof fromProcess === "string" && fromProcess.trim()) {
+    return fromProcess.trim();
+  }
+  try {
+    const symbol = Symbol.for("__cloudflare-context__");
+    const globalObj = globalThis as unknown as Record<
+      symbol,
+      { env?: Record<string, unknown> } | undefined
+    >;
+    const raw = globalObj[symbol]?.env?.[name];
+    return typeof raw === "string" ? raw.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+function readMiddlewareAllowlist(): AdminAllowlistConfig {
+  return {
+    adminUserIds: readMiddlewareEnv("ADMIN_USER_IDS"),
+    adminEmails: readMiddlewareEnv("ADMIN_EMAILS"),
+  };
+}
+
+export function isProtectedPath(pathname: string): boolean {
   return PROTECTED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
@@ -108,14 +132,24 @@ export async function updateSession(request: NextRequest) {
     // Verify JWT claims locally via cached JWKS (<1ms) instead of a blocking network call.
     const { data, error } = await supabase.auth.getClaims();
     const isAuthenticated = !error && Boolean(data?.claims?.sub);
+    const isAdmin = isAuthenticated
+      ? await verifyPlatformAdminSession(
+          supabase,
+          data?.claims,
+          readMiddlewareAllowlist()
+        )
+      : false;
 
-    if (!isAuthenticated && (isProtectedPath(pathname) || pathname === "/")) {
+    if ((!isAuthenticated || !isAdmin) && (isProtectedPath(pathname) || pathname === "/")) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = "/login";
+      if (isAuthenticated && !isAdmin) {
+        loginUrl.searchParams.set("error", "unauthorized");
+      }
       return NextResponse.redirect(loginUrl);
     }
 
-    if (isAuthenticated && (pathname === "/login" || pathname === "/")) {
+    if (isAuthenticated && isAdmin && (pathname === "/login" || pathname === "/")) {
       const dashboardUrl = request.nextUrl.clone();
       dashboardUrl.pathname = "/dashboard";
       return NextResponse.redirect(dashboardUrl);
@@ -123,7 +157,12 @@ export async function updateSession(request: NextRequest) {
 
     return supabaseResponse;
   } catch (err) {
-    console.error("[supabase/proxy] Session check failed cleanly:", err);
+    console.error("[supabase/proxy] Session check failed; failing closed:", err);
+    if (isProtectedPath(pathname) || pathname === "/") {
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = "/login";
+      return NextResponse.redirect(loginUrl);
+    }
     return NextResponse.next({ request });
   }
 }

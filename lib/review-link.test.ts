@@ -7,6 +7,7 @@ import {
   extractPlaceIdFromHtml,
   extractPlaceIdFromUrl,
   extractRedirectUrlFromHtml,
+  fetchGoogleUrlWithValidatedRedirects,
   isAllowedGoogleFetchHost,
   isShortGoogleMapsUrl,
   resolveReviewLinkFromData,
@@ -152,5 +153,89 @@ test("extractCandidateUrlFromInput, consent unwrapping, and HTML redirect fallba
   assert.equal(
     extractMapsPreviewPlaceUrl('["\\/maps\\/preview\\/place?pb=1\\u0026hl=en"]', "https://www.google.co.in"),
     "https://www.google.co.in/maps/preview/place?pb=1&hl=en"
+  );
+});
+
+test("fetchGoogleUrlWithValidatedRedirects allows valid Google hops and blocks SSRF targets & non-HTTPS", async () => {
+  // 1. Follows bounded Google-to-Google HTTPS redirects (<= 5 hops)
+  const visited: string[] = [];
+  const validFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    visited.push(url);
+    if (url.startsWith("https://maps.app.goo.gl/")) {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: "https://www.google.com/maps/place/Test/data=!1sChIJN1t_tDeuEmsRUsoyG83frY4",
+        },
+      });
+    }
+    return new Response("<html>ok</html>", { status: 200 });
+  };
+
+  const okResult = await fetchGoogleUrlWithValidatedRedirects(
+    "https://maps.app.goo.gl/abc",
+    { fetchImpl: validFetch, maxHops: 5 }
+  );
+  assert.equal(okResult.response.status, 200);
+  assert.equal(visited.length, 2);
+  assert.equal(
+    okResult.finalUrl,
+    "https://www.google.com/maps/place/Test/data=!1sChIJN1t_tDeuEmsRUsoyG83frY4"
+  );
+
+  // 2. Blocks redirect to internal metadata / non-Google host BEFORE second fetch runs
+  const blockedCalls: string[] = [];
+  const ssrfRedirectFetch: typeof fetch = async (input) => {
+    blockedCalls.push(String(input));
+    return new Response(null, {
+      status: 302,
+      headers: { location: "http://169.254.169.254/latest/meta-data/" },
+    });
+  };
+
+  await assert.rejects(
+    () =>
+      fetchGoogleUrlWithValidatedRedirects("https://maps.google.com/?cid=123", {
+        fetchImpl: ssrfRedirectFetch,
+      }),
+    /Blocked non-HTTPS redirect hop|Blocked redirect hop to disallowed host/
+  );
+  assert.equal(blockedCalls.length, 1);
+
+  // 3. Blocks HTTPS redirect to external non-Google domain
+  const externalCalls: string[] = [];
+  const externalRedirectFetch: typeof fetch = async (input) => {
+    externalCalls.push(String(input));
+    return new Response(null, {
+      status: 302,
+      headers: { location: "https://evil.example.com/steal" },
+    });
+  };
+  await assert.rejects(
+    () =>
+      fetchGoogleUrlWithValidatedRedirects("https://www.google.com/maps/preview/place?pb=1", {
+        fetchImpl: externalRedirectFetch,
+      }),
+    /Blocked redirect hop to disallowed host/
+  );
+  assert.equal(externalCalls.length, 1);
+
+  // 4. Rejects chains exceeding maxHops (5)
+  let hopCounter = 0;
+  const loopFetch: typeof fetch = async () => {
+    hopCounter += 1;
+    return new Response(null, {
+      status: 302,
+      headers: { location: `https://www.google.com/maps?hop=${hopCounter}` },
+    });
+  };
+  await assert.rejects(
+    () =>
+      fetchGoogleUrlWithValidatedRedirects("https://www.google.com/maps?hop=0", {
+        fetchImpl: loopFetch,
+        maxHops: 5,
+      }),
+    /Exceeded maximum Google redirect hops/
   );
 });

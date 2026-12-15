@@ -2,15 +2,21 @@
 # Copy this file to `.dev.vars` (gitignored) for local Wrangler testing,
 # and add the same variables under Workers & Pages -> Settings -> Variables and Secrets in Cloudflare.
 
-NEXT_PUBLIC_SUPABASE_URL=https://azofzwtwsnrhutjitjdt.supabase.co
+APP_ENV=development
+NEXT_PUBLIC_APP_ENV=development
+
+NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-supabase-anon-key
-# Optional: override upstream origin used by /supabase/* reverse proxy
-# SUPABASE_UPSTREAM_URL=https://azofzwtwsnrhutjitjdt.supabase.co
+# Required when NEXT_PUBLIC_SUPABASE_URL=/supabase in staging/non-production
+# SUPABASE_UPSTREAM_URL=https://your-project-ref.supabase.co
+# Optional in local dev; required in Cloudflare production for scan counter increments
+# SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
 
 # Optional API keys
 GEMINI_API_KEY=your-gemini-api-key
 OPENROUTER_API_KEY=your-openrouter-api-key
-PEXELS_API_KEY=your-pexels-api-key
 
-# Canonical production domain (prevents preview URLs from being encoded in printed QR codes)
-NEXT_PUBLIC_SITE_URL=https://tap.youragency.com
+# Canonical domain (prevents preview URLs from being encoded in printed QR codes)
+NEXT_PUBLIC_SITE_URL=https://qrnova.online
+# Optional: enable edge read cache for /[slug] and /menu/[slug]
+ENABLE_EDGE_QR_CACHE=true

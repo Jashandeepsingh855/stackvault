@@ -3,6 +3,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import { UploadCloud, Trash2, ImageIcon, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { toCanonicalMediaReference } from "@/lib/media";
 import { useToast } from "./ToastProvider";
 
 interface LogoUploaderProps {
@@ -62,7 +63,7 @@ export function LogoUploader({
         .from("business-logos")
         .getPublicUrl(path);
 
-      onChange(data.publicUrl);
+      onChange(toCanonicalMediaReference(data.publicUrl) ?? data.publicUrl);
       showToast("Business logo uploaded to cloud storage.");
     } catch (err) {
       const msg =

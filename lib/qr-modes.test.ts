@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildSafeMailtoHref,
   buildStandeeUpiUri,
   buildUpiAppLinks,
   buildVCardString,
@@ -12,6 +13,7 @@ import {
   normalizePhoneNumber,
   parseAllInOneHubPayload,
   parseDynamicContactPayload,
+  sanitizeSafeLogoUrl,
   serializeAllInOneHubPayload,
   serializeDynamicContactPayload,
   validateAllInOneHub,
@@ -252,4 +254,25 @@ test("All-in-One Hub validates selected platforms and round-trips cleanly", () =
   assert.equal(summary.mode, "all_in_one");
   assert.equal(summary.modeLabel, "All-in-One Hub");
   assert.match(summary.displayUrl, /5 services/);
+});
+
+test("describeCardDestination, logo sanitization, and mailto builder block unsafe URI protocols", () => {
+  const xssLink = describeCardDestination("javascript:alert(1)");
+  assert.equal(xssLink.isHttpLink, false);
+  assert.equal(xssLink.displayUrl, "Invalid or unsafe URL");
+
+  const dataLink = describeCardDestination("data:text/html,<script>alert(1)</script>");
+  assert.equal(dataLink.isHttpLink, false);
+
+  assert.equal(sanitizeSafeLogoUrl("javascript:alert(1)"), null);
+  assert.equal(sanitizeSafeLogoUrl("//evil.example.com/logo.png"), null);
+  assert.equal(sanitizeSafeLogoUrl("/logos/cafe.png"), "/logos/cafe.png");
+  assert.equal(
+    sanitizeSafeLogoUrl("https://cdn.supabase.co/storage/v1/object/logo.png"),
+    "https://cdn.supabase.co/storage/v1/object/logo.png"
+  );
+
+  assert.equal(buildSafeMailtoHref("bad\r\ncc=evil@x.com"), null);
+  assert.equal(buildSafeMailtoHref("hello@cafe.com?subject=hack"), null);
+  assert.equal(buildSafeMailtoHref("hello@cafe.com"), "mailto:hello@cafe.com");
 });

@@ -10,17 +10,12 @@ import {
   Search,
   Menu,
   X,
-  ClipboardCheck,
-  BarChart3,
-  Settings,
-  Plus,
   Nfc,
   ArrowLeft,
-  Sparkles,
-  UtensilsCrossed,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { QRNovaLogo } from "./QRNovaLogo";
+import { SmoothScrollProvider } from "./SmoothScrollProvider";
 
 interface AppShellProps {
   userEmail: string;
@@ -39,47 +34,17 @@ interface WorkspaceModuleSlot {
 const WORKSPACE_MODULES: WorkspaceModuleSlot[] = [
   {
     id: "standees",
-    label: "Standees",
+    label: "All Standees",
     href: "/dashboard",
-    match: (p) => p === "/dashboard" || p.startsWith("/cards"),
+    match: (p) => p === "/dashboard",
   },
   {
-    id: "menus",
-    label: "Menu QR",
-    href: "/menus",
-    match: (p) => p.startsWith("/menus"),
-  },
-  {
-    id: "jobs",
-    label: "Jobs",
-    href: "/tracker",
-    match: (p) => p === "/tracker",
-  },
-  {
-    id: "sales",
-    label: "Revenue",
-    href: "/tracker/sales",
-    match: (p) => p.startsWith("/tracker/sales"),
+    id: "create",
+    label: "Create Standee",
+    href: "/cards/new",
+    match: (p) => p.startsWith("/cards"),
   },
 ];
-
-const UPCOMING_MODULES = [
-  {
-    title: "Video Proofing & Reel Approvals",
-    note: "Share reel cuts with timestamp client notes before final billing.",
-    tone: "blue" as const,
-  },
-  {
-    title: "Client Onboarding Checklists",
-    note: "Collect logos, Google review URLs, and GST details in one link.",
-    tone: "sand" as const,
-  },
-  {
-    title: "Scheduled WhatsApp Follow-Ups",
-    note: "Automated advance & balance reminders synced with UPI QR payloads.",
-    tone: "blue" as const,
-  },
-] as const;
 
 export function AppShell({
   userEmail,
@@ -90,32 +55,33 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [modulesModalOpen, setModulesModalOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
-  const initials = userEmail.slice(0, 2).toUpperCase() || "TS";
-  const isMenuSection = pathname.startsWith("/menus");
-  const isTrackerSection = pathname.startsWith("/tracker");
+  const initials = userEmail.slice(0, 2).toUpperCase() || "QR";
 
   useEffect(() => {
-    if (!modulesModalOpen && !mobileOpen) return;
+    if (!mobileOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setModulesModalOpen(false);
         setMobileOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [modulesModalOpen, mobileOpen]);
+  }, [mobileOpen]);
 
   async function handleSignOut() {
     setSigningOut(true);
     try {
       if (typeof window !== "undefined") {
         Object.keys(window.localStorage)
-          .filter((k) => k.startsWith("tapreview_billing_"))
+          .filter(
+            (k) => k.startsWith("tapreview_billing_") || k.startsWith("qrnova_menus_")
+          )
           .forEach((k) => window.localStorage.removeItem(k));
+        Object.keys(window.sessionStorage)
+          .filter((k) => k.startsWith("qrnova_"))
+          .forEach((k) => window.sessionStorage.removeItem(k));
       }
       const supabase = createClient();
       await supabase.auth.signOut();
@@ -139,24 +105,6 @@ export function AppShell({
       icon: Nfc,
       active: pathname.startsWith("/cards/new"),
     },
-    {
-      href: "/menus",
-      label: "Menu QR Studio",
-      icon: UtensilsCrossed,
-      active: pathname.startsWith("/menus"),
-    },
-    {
-      href: "/tracker",
-      label: "Job & Payment Tracker",
-      icon: ClipboardCheck,
-      active: pathname === "/tracker",
-    },
-    {
-      href: "/tracker/sales",
-      label: "Monthly Sales & Services",
-      icon: BarChart3,
-      active: pathname.startsWith("/tracker/sales"),
-    },
   ];
 
   const navSections = [
@@ -177,54 +125,15 @@ export function AppShell({
         },
       ],
     },
-    {
-      title: "Menu QR Studio",
-      items: [
-        {
-          href: "/menus",
-          label: "AI Menu Builder & QR",
-          icon: UtensilsCrossed,
-          active: pathname.startsWith("/menus"),
-        },
-      ],
-    },
-    {
-      title: "Jobs & Revenue",
-      items: [
-        {
-          href: "/tracker",
-          label: "Job & Payment Tracker",
-          icon: ClipboardCheck,
-          active: pathname === "/tracker",
-        },
-        {
-          href: "/tracker/sales",
-          label: "Monthly Sales & Services",
-          icon: BarChart3,
-          active: pathname.startsWith("/tracker/sales"),
-        },
-      ],
-    },
   ];
 
-  const currentSectionLabel = isMenuSection
-    ? "Menu QR Studio"
-    : isTrackerSection
-    ? "Jobs & Revenue"
-    : pathname === "/settings"
-    ? "UPI & Brand Settings"
-    : "QR & NFC Standees";
+  const currentSectionLabel = "QR & NFC Standees";
 
-  const mobileSectionLabel = isMenuSection
-    ? "Menu QR"
-    : isTrackerSection
-    ? "Jobs"
-    : pathname === "/settings"
-    ? "Settings"
-    : "Standees";
+  const mobileSectionLabel = "Standees";
 
   return (
-    <div className="min-h-screen bg-[#E4E6E5] text-[#151617] p-2 sm:p-4 lg:p-5 print:bg-white print:p-0">
+    <SmoothScrollProvider>
+      <div className="min-h-screen bg-[#E4E6E5] text-[#151617] p-2 sm:p-4 lg:p-5 print:bg-white print:p-0">
       {/* Main Soft-Alabaster Rounded Workspace Frame */}
       <div className="max-w-[1460px] mx-auto bg-[#F4F5F4] rounded-[24px] sm:rounded-[34px] border border-white/80 shadow-[0_28px_80px_-28px_rgba(21,22,23,0.16)] min-h-[calc(100vh-2.5rem)] flex flex-col lg:flex-row p-3 sm:p-5 lg:p-6 gap-5 lg:gap-6 print:bg-white print:rounded-none print:border-0 print:shadow-none print:p-0 print:min-h-0 print:block">
         {/* Desktop Left Light Minimal Vertical Icon Rail */}
@@ -242,22 +151,16 @@ export function AppShell({
               <QRNovaLogo size="sm" showWordmark={false} />
             </Link>
 
-            <Link
-              href={pathname === "/dashboard" ? "/tracker" : "/dashboard"}
-              aria-label={
-                pathname === "/dashboard"
-                  ? "Open Job Tracker"
-                  : "Back to Dashboard"
-              }
-              title={
-                pathname === "/dashboard"
-                  ? "Open Job Tracker"
-                  : "Back to Dashboard"
-              }
-              className="tr-btn-press w-10 h-10 rounded-full bg-white border border-[#E6E8E7] shadow-xs flex items-center justify-center text-[#151617] hover:bg-[#EAECEB]"
-            >
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            </Link>
+            {pathname !== "/dashboard" && (
+              <Link
+                href="/dashboard"
+                aria-label="Back to Dashboard"
+                title="Back to Dashboard"
+                className="tr-btn-press w-10 h-10 rounded-full bg-white border border-[#E6E8E7] shadow-xs flex items-center justify-center text-[#151617] hover:bg-[#EAECEB]"
+              >
+                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              </Link>
+            )}
           </div>
 
           {/* White Pill Icon Capsule with Warm Sand Active Squircle */}
@@ -284,35 +187,10 @@ export function AppShell({
                 </Link>
               );
             })}
-
-            <div className="w-6 h-px bg-[#E6E8E7] my-0.5" />
-
-            <button
-              type="button"
-              onClick={() => setModulesModalOpen(true)}
-              aria-label="Upcoming modular extensions"
-              title="+ More Soon Modules"
-              className="tr-btn-press w-11 h-11 rounded-[16px] flex items-center justify-center text-[#6A6D6B] hover:text-[#151617] hover:bg-[#D6E2FA]/60 cursor-pointer"
-            >
-              <Plus className="w-[18px] h-[18px]" aria-hidden="true" />
-            </button>
           </nav>
 
-          {/* Bottom Settings & Sign Out Actions */}
+          {/* Sign Out Action */}
           <div className="flex flex-col items-center gap-2">
-            <Link
-              href="/settings"
-              aria-label="UPI and Brand Settings"
-              aria-current={pathname === "/settings" ? "page" : undefined}
-              title="UPI & Brand Settings"
-              className={`tr-btn-press w-10 h-10 rounded-full border flex items-center justify-center ${
-                pathname === "/settings"
-                  ? "bg-[#F5E0C0] border-[#ECD0A6] text-[#151617]"
-                  : "bg-white border-[#E6E8E7] text-[#6A6D6B] hover:text-[#151617] hover:bg-[#EAECEB]"
-              }`}
-            >
-              <Settings className="w-4 h-4" aria-hidden="true" />
-            </Link>
 
             <button
               type="button"
@@ -391,26 +269,6 @@ export function AppShell({
                     </div>
                   ))}
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileOpen(false);
-                      setModulesModalOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3.5 py-3 rounded-2xl border border-dashed border-[#B9BCBA] bg-white/80 hover:bg-white text-left cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#151617]">
-                        + More Soon
-                      </p>
-                      <p className="text-[11px] text-[#6A6D6B] truncate">
-                        Upcoming studio modules
-                      </p>
-                    </div>
-                    <span className="w-7 h-7 rounded-full bg-[#D6E2FA] text-[#151617] flex items-center justify-center shrink-0">
-                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                    </span>
-                  </button>
                 </nav>
               </div>
 
@@ -428,24 +286,12 @@ export function AppShell({
                     </p>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#E6E8E7]">
-                  <Link
-                    href="/settings"
-                    onClick={() => setMobileOpen(false)}
-                    className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-full text-xs font-semibold ${
-                      pathname === "/settings"
-                        ? "bg-[#212224] text-white"
-                        : "bg-[#F4F5F4] text-[#151617]"
-                    }`}
-                  >
-                    <Settings className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Settings</span>
-                  </Link>
+                <div className="pt-2 border-t border-[#E6E8E7]">
                   <button
                     type="button"
                     disabled={signingOut}
                     onClick={handleSignOut}
-                    className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-full bg-[#EAECEB] text-[#151617] hover:text-[#DC2626] text-xs font-semibold cursor-pointer"
+                    className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-full bg-[#EAECEB] text-[#151617] hover:text-[#DC2626] text-xs font-semibold cursor-pointer"
                   >
                     <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{signingOut ? "..." : "Log Out"}</span>
@@ -503,13 +349,6 @@ export function AppShell({
                       </Link>
                     );
                   })}
-                  <button
-                    type="button"
-                    onClick={() => setModulesModalOpen(true)}
-                    className="px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#151617] bg-[#F5E0C0]/60 hover:bg-[#F5E0C0] transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    + More Soon
-                  </button>
                 </nav>
               </div>
 
@@ -524,11 +363,7 @@ export function AppShell({
                       type="text"
                       value={searchQuery ?? ""}
                       onChange={(e) => onSearchChange(e.target.value)}
-                      placeholder={
-                        isTrackerSection
-                          ? "Search client, #, slug..."
-                          : "Search client, slug..."
-                      }
+                      placeholder="Search client, slug..."
                       className="w-full pl-9 pr-3.5 py-2 rounded-full bg-white border border-[#E6E8E7] text-xs font-medium text-[#151617] placeholder:text-[#6A6D6B] focus:outline-none focus:border-[#151617] transition-colors"
                     />
                   </div>
@@ -551,7 +386,7 @@ export function AppShell({
             {/* Clean Switcher on Mobile / Tablet (<xl) */}
             <nav
               aria-label="Compact workspace tool switcher"
-              className="xl:hidden grid grid-cols-3 sm:grid-cols-5 items-center gap-1 p-1 rounded-2xl sm:rounded-full bg-white border border-[#E6E8E7]"
+              className="xl:hidden grid grid-cols-2 items-center gap-1 p-1 rounded-2xl sm:rounded-full bg-white border border-[#E6E8E7]"
             >
               {WORKSPACE_MODULES.map((mod) => {
                 const active = mod.match(pathname);
@@ -560,7 +395,7 @@ export function AppShell({
                     key={mod.id}
                     href={mod.href}
                     aria-current={active ? "page" : undefined}
-                    className={`text-center px-1.5 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap ${
+                    className={`text-center px-2 sm:px-3 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap ${
                       active
                         ? "bg-[#212224] text-white shadow-xs"
                         : "text-[#6A6D6B] hover:text-[#151617] hover:bg-[#F4F5F4]"
@@ -570,13 +405,6 @@ export function AppShell({
                   </Link>
                 );
               })}
-              <button
-                type="button"
-                onClick={() => setModulesModalOpen(true)}
-                className="text-center px-1.5 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold text-[#151617] bg-[#F5E0C0]/65 hover:bg-[#F5E0C0] transition-colors whitespace-nowrap cursor-pointer"
-              >
-                + More
-              </button>
             </nav>
 
             {/* Full-width Mobile Search Pill (<sm screens only when active) */}
@@ -590,11 +418,7 @@ export function AppShell({
                   type="text"
                   value={searchQuery ?? ""}
                   onChange={(e) => onSearchChange(e.target.value)}
-                  placeholder={
-                    isTrackerSection
-                      ? "Search client, job #, slug..."
-                      : "Search client, slug, phone..."
-                  }
+                  placeholder="Search client, slug, phone..."
                   className="w-full pl-9 pr-3.5 py-2.5 rounded-full bg-white border border-[#E6E8E7] text-xs font-medium text-[#151617] placeholder:text-[#6A6D6B] focus:outline-none focus:border-[#151617] transition-colors"
                 />
               </div>
@@ -604,85 +428,7 @@ export function AppShell({
           <main className="flex-1 min-w-0 print:p-0">{children}</main>
         </div>
       </div>
-
-      {/* Modular "+ More Soon" Architecture Dialog */}
-      {modulesModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="upcoming-modules-title"
-          data-lenis-prevent
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#151617]/40 backdrop-blur-xs print:hidden"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setModulesModalOpen(false);
-          }}
-        >
-          <div className="w-full max-w-xl bg-[#F4F5F4] rounded-[30px] border border-white shadow-[0_24px_64px_-20px_rgba(21,22,23,0.3)] overflow-hidden">
-            <div className="px-6 py-5 bg-white border-b border-[#E6E8E7] flex items-start justify-between gap-3">
-              <div>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F5E0C0] text-[#151617] text-[11px] font-bold">
-                  <Sparkles className="w-3 h-3" aria-hidden="true" />
-                  Modular Workspace Roadmap
-                </span>
-                <h2
-                  id="upcoming-modules-title"
-                  className="font-heading text-xl font-bold text-[#151617] tracking-tight mt-2"
-                >
-                  Built for upcoming agency tools
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModulesModalOpen(false)}
-                aria-label="Close upcoming modules dialog"
-                className="w-9 h-9 rounded-full bg-[#F4F5F4] hover:bg-[#EAECEB] text-[#151617] flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4">
-              <p className="text-sm text-[#6A6D6B] leading-relaxed">
-                New modules plug directly into your existing client directory,
-                UPI profile, and 3-page invoice engine without changing core navigation.
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {UPCOMING_MODULES.map((mod) => (
-                  <div
-                    key={mod.title}
-                    className={`p-4 rounded-2xl border border-dashed border-[#C7CAC8] space-y-1.5 ${
-                      mod.tone === "sand"
-                        ? "bg-[#F5E0C0]/45"
-                        : "bg-[#D6E2FA]/45"
-                    }`}
-                  >
-                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-white text-[#151617] text-[10px] font-bold uppercase tracking-wider">
-                      Planned
-                    </span>
-                    <p className="text-sm font-bold text-[#151617]">
-                      {mod.title}
-                    </p>
-                    <p className="text-xs text-[#6A6D6B] leading-relaxed">
-                      {mod.note}
-                    </p>
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex justify-end pt-1">
-                <button
-                  type="button"
-                  onClick={() => setModulesModalOpen(false)}
-                  className="tr-btn-press px-5 py-2.5 rounded-full bg-[#212224] hover:bg-[#151617] text-white text-xs font-semibold cursor-pointer"
-                >
-                  Done
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+      </div>
+    </SmoothScrollProvider>
   );
 }

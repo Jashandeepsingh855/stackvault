@@ -5,6 +5,7 @@ import {
   SCAN_ALLOW_HEADER,
   SCAN_COOLDOWN_SECONDS,
   SCAN_SKIP_HEADER,
+  checkScanRateLimit,
   evaluateScanEligibility,
   parseScanCookieMap,
   parseTrackableScanTarget,
@@ -40,12 +41,7 @@ test("parseTrackableScanTarget matches card and menu slugs while ignoring reserv
     slug: "my-cafe-101",
     key: "c.my-cafe-101",
   });
-  assert.deepEqual(parseTrackableScanTarget("/menu/bistro-99", RESERVED_SLUGS), {
-    kind: "menu",
-    slug: "bistro-99",
-    key: "m.bistro-99",
-  });
-
+  assert.equal(parseTrackableScanTarget("/menu/bistro-99", RESERVED_SLUGS), null);
   assert.equal(parseTrackableScanTarget("/", RESERVED_SLUGS), null);
   assert.equal(parseTrackableScanTarget("/dashboard", RESERVED_SLUGS), null);
   assert.equal(parseTrackableScanTarget("/bills/new", RESERVED_SLUGS), null);
@@ -178,4 +174,15 @@ test("serializeScanCookieMap prunes expired entries and caps total size", () => 
   assert.equal(parsed.has("c.expired"), false);
   assert.equal(parsed.size, 25);
   assert.equal(parsed.has("c.slug-29"), true);
+});
+
+test("checkScanRateLimit throttles bursts per client IP and target slug", () => {
+  const headers = makeHeaders({ "cf-connecting-ip": "203.0.113.9" });
+  const nowMs = 1_700_000_000_000;
+  for (let i = 0; i < 10; i += 1) {
+    assert.equal(checkScanRateLimit(headers, "c.rate-test", nowMs + i * 100), true);
+  }
+  assert.equal(checkScanRateLimit(headers, "c.rate-test", nowMs + 1500), false);
+  // After 60s window expires, rate limit resets cleanly
+  assert.equal(checkScanRateLimit(headers, "c.rate-test", nowMs + 61_000), true);
 });

@@ -1,10 +1,6 @@
 import { NextResponse } from "next/server";
 import { normalizeDestinationUrl } from "@/lib/cards";
-import {
-  createClient,
-  getAuthenticatedServerContext,
-  isSupabaseServerConfigured,
-} from "@/lib/supabase/server";
+import { requireAdminApiContext } from "@/lib/supabase/server";
 import {
   PASSTHROUGH_FALLBACK_MESSAGE,
   extractCandidateUrlFromInput,
@@ -13,6 +9,7 @@ import {
   extractPlaceIdFromHtml,
   extractPlaceIdFromUrl,
   extractRedirectUrlFromHtml,
+  fetchGoogleUrlWithValidatedRedirects,
   isAllowedGoogleFetchHost,
   isShortGoogleMapsUrl,
   resolveReviewLinkFromData,
@@ -38,29 +35,6 @@ function toWriteReviewResponse(placeId: string) {
   });
 }
 
-async function isRequestAuthenticated(): Promise<boolean> {
-  if (!isSupabaseServerConfigured()) {
-    return true;
-  }
-
-  try {
-    const ctx = await getAuthenticatedServerContext();
-    if (ctx?.userId) return true;
-  } catch {
-    // Fall through to getUser fallback
-  }
-
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    return Boolean(user?.id);
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Expand Google short URLs (`maps.app.goo.gl`, `goo.gl`, `g.page`, `share.google`),
  * unwrap `consent.google.com/m?continue=...` walls, and parse Firebase Dynamic Link
@@ -73,42 +47,23 @@ async function expandGoogleRedirectChain(startUrl: string): Promise<{
   let currentUrl = unwrapGoogleConsentOrContinueUrl(startUrl);
   let prefetchedHtml = "";
 
-  for (let hop = 0; hop < 8; hop++) {
+  for (let hop = 0; hop < 5; hop++) {
     const useResolverUa = isShortGoogleMapsUrl(currentUrl);
-    const res = await fetch(currentUrl, {
-      method: "GET",
-      redirect: "manual",
-      signal: AbortSignal.timeout(7000),
-      headers: {
-        "User-Agent": useResolverUa ? RESOLVER_UA : BROWSER_UA,
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
-      },
-    });
-
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get("location");
-      if (!location) break;
-
-      let nextParsed: URL;
-      try {
-        nextParsed = new URL(location, currentUrl);
-      } catch {
-        break;
+    const { response: res, finalUrl } = await fetchGoogleUrlWithValidatedRedirects(
+      currentUrl,
+      {
+        maxHops: 5,
+        timeoutMs: 7000,
+        headers: {
+          "User-Agent": useResolverUa ? RESOLVER_UA : BROWSER_UA,
+          Accept:
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
       }
+    );
 
-      if (
-        (nextParsed.protocol !== "http:" && nextParsed.protocol !== "https:") ||
-        !isAllowedGoogleFetchHost(nextParsed.hostname)
-      ) {
-        break;
-      }
-
-      const unwrapped = unwrapGoogleConsentOrContinueUrl(nextParsed.toString());
-      if (unwrapped === currentUrl) break;
-      currentUrl = unwrapped;
-      continue;
-    }
+    currentUrl = finalUrl;
 
     const contentType = res.headers.get("content-type") ?? "";
     if (
@@ -142,31 +97,19 @@ async function resolvePlaceIdFromGoogleUrl(
   let html = initialHtml;
 
   if (!html) {
-    const pageRes = await fetch(targetUrl, {
-      method: "GET",
-      redirect: "follow",
-      signal: AbortSignal.timeout(9000),
-      headers: {
-        "User-Agent": BROWSER_UA,
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
-      },
-    });
+    const { response: pageRes, finalUrl: resolvedFinalUrl } =
+      await fetchGoogleUrlWithValidatedRedirects(targetUrl, {
+        maxHops: 5,
+        timeoutMs: 9000,
+        headers: {
+          "User-Agent": BROWSER_UA,
+          Accept:
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+      });
 
-    if (pageRes.url) {
-      try {
-        const parsedFinal = new URL(pageRes.url);
-        if (
-          (parsedFinal.protocol === "http:" ||
-            parsedFinal.protocol === "https:") &&
-          isAllowedGoogleFetchHost(parsedFinal.hostname)
-        ) {
-          finalUrl = unwrapGoogleConsentOrContinueUrl(pageRes.url);
-        }
-      } catch {
-        // Ignore unparseable response URL
-      }
-    }
+    finalUrl = unwrapGoogleConsentOrContinueUrl(resolvedFinalUrl);
 
     const directFromFinal = extractPlaceIdFromUrl(finalUrl);
     if (directFromFinal) {
@@ -190,9 +133,12 @@ async function resolvePlaceIdFromGoogleUrl(
 
   let baseOrigin = "https://www.google.com";
   try {
-    const parsedOrigin = new URL(finalUrl).origin;
-    if (isAllowedGoogleFetchHost(new URL(parsedOrigin).hostname)) {
-      baseOrigin = parsedOrigin;
+    const parsedOrigin = new URL(finalUrl);
+    if (
+      parsedOrigin.protocol === "https:" &&
+      isAllowedGoogleFetchHost(parsedOrigin.hostname)
+    ) {
+      baseOrigin = parsedOrigin.origin;
     }
   } catch {
     baseOrigin = "https://www.google.com";
@@ -200,15 +146,15 @@ async function resolvePlaceIdFromGoogleUrl(
 
   const previewUrl = extractMapsPreviewPlaceUrl(html, baseOrigin);
   if (previewUrl) {
-    const previewRes = await fetch(previewUrl, {
-      method: "GET",
-      redirect: "follow",
-      signal: AbortSignal.timeout(7000),
-      headers: {
-        "User-Agent": BROWSER_UA,
-        "Accept-Language": "en-US,en;q=0.9",
-      },
-    });
+    const { response: previewRes } =
+      await fetchGoogleUrlWithValidatedRedirects(previewUrl, {
+        maxHops: 5,
+        timeoutMs: 7000,
+        headers: {
+          "User-Agent": BROWSER_UA,
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+      });
     const previewText = (await previewRes.text()).slice(0, MAX_HTML_SCAN_BYTES);
     const previewPlaceId = extractPlaceIdFromHtml(previewText);
     if (previewPlaceId) {
@@ -221,11 +167,11 @@ async function resolvePlaceIdFromGoogleUrl(
 
 export async function POST(request: Request) {
   try {
-    const authed = await isRequestAuthenticated();
-    if (!authed) {
+    const authCheck = await requireAdminApiContext();
+    if (!authCheck.ok) {
       return NextResponse.json(
-        { error: "Session expired. Refresh or sign in to convert review links." },
-        { status: 401 }
+        { error: authCheck.error },
+        { status: authCheck.status }
       );
     }
 

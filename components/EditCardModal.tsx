@@ -16,10 +16,14 @@ import {
 } from "lucide-react";
 import { Card, QR_COLOR_SWATCHES } from "@/lib/types";
 import {
+  RESERVED_SLUGS,
   isValidHexColor,
   normalizeDestinationUrl,
+  sanitizeSlug,
   toDateInputString,
 } from "@/lib/cards";
+import { toCanonicalMediaReference } from "@/lib/media";
+import { purgeClientEdgeCache } from "@/lib/edge-cache";
 import {
   QR_MODES,
   describeCardDestination,
@@ -81,6 +85,9 @@ export function EditCardModal({
     toDateInputString(card.start_date)
   );
   const [endDate, setEndDate] = useState(() => toDateInputString(card.end_date));
+  const [renameUnlocked, setRenameUnlocked] = useState(false);
+  const [editedSlug, setEditedSlug] = useState(card.slug);
+  const [confirmAliasRedirect, setConfirmAliasRedirect] = useState(false);
   const [showRawPayload, setShowRawPayload] = useState(false);
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -163,6 +170,29 @@ export function EditCardModal({
     }
 
     const finalColor = isValidHexColor(qrColor) ? qrColor : "#151617";
+    const nextSlug = renameUnlocked ? sanitizeSlug(editedSlug) : card.slug;
+    const isRenamingSlug =
+      renameUnlocked && nextSlug !== card.slug;
+
+    if (isRenamingSlug) {
+      if (nextSlug.length < 2) {
+        showToast("New slug must be at least 2 URL-safe characters.", "error");
+        return;
+      }
+      if (RESERVED_SLUGS.has(nextSlug)) {
+        showToast(`"/${nextSlug}" is a reserved system path.`, "error");
+        return;
+      }
+      if (!confirmAliasRedirect) {
+        showToast(
+          "Confirm the permanent 308 redirect checkbox before renaming this slug.",
+          "error"
+        );
+        return;
+      }
+    }
+
+    const canonicalLogo = toCanonicalMediaReference(logoUrl);
 
     setSaving(true);
     try {
@@ -170,10 +200,11 @@ export function EditCardModal({
       const { data, error } = await supabase
         .from("cards")
         .update({
+          ...(isRenamingSlug ? { slug: nextSlug } : {}),
           business_name: cleanName,
           client_phone: clientPhone.trim() || null,
           destination_url: safeUrl,
-          logo_url: logoUrl,
+          logo_url: canonicalLogo,
           qr_color: finalColor,
           qr_label: qrLabel.trim() || `Review ${cleanName}`,
           is_active: isActive,
@@ -186,6 +217,11 @@ export function EditCardModal({
         .single();
 
       if (error) {
+        if (error.code === "23505") {
+          throw new Error(
+            `Slug "/${nextSlug}" is already taken. Choose another slug.`
+          );
+        }
         if (error.code === "PGRST204" || error.code === "42703") {
           throw new Error(
             "Database is missing start_date / end_date columns. Run supabase-subscription-migration.sql in Supabase first."
@@ -193,7 +229,31 @@ export function EditCardModal({
         }
         throw error;
       }
-      showToast("Card updated and synced to cloud.");
+
+      if (isRenamingSlug) {
+        await supabase
+          .from("slug_aliases")
+          .upsert(
+            {
+              old_slug: card.slug.toLowerCase(),
+              target_type: "card",
+              target_id: card.id,
+              created_by: userId,
+            },
+            { onConflict: "old_slug" }
+          )
+          .then(() => undefined, () => undefined);
+      }
+
+      showToast(
+        isRenamingSlug
+          ? `Slug renamed to /${nextSlug} with 308 redirect from /${card.slug}.`
+          : "Card updated and synced to cloud."
+      );
+      purgeClientEdgeCache(
+        "card",
+        isRenamingSlug ? [card.slug, nextSlug] : [card.slug]
+      );
       onSaved(data as Card);
       onClose();
     } catch (err) {
@@ -275,13 +335,58 @@ export function EditCardModal({
             </button>
           </div>
 
-          <div className="bg-[#F5E0C0]/65 border border-[#ECD0A6] p-3 rounded-2xl flex items-start gap-2.5 text-xs text-[#151617]">
-            <Bolt className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <p>
-              <strong className="font-bold">Changes update immediately.</strong>{" "}
-              Printed acrylic standees and NFC tags keep the exact{" "}
-              <code className="font-mono">/{card.slug}</code> link.
-            </p>
+          <div className="bg-[#F5E0C0]/65 border border-[#ECD0A6] p-3 rounded-2xl space-y-2 text-xs text-[#151617]">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5">
+                <Bolt className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <p>
+                  <strong className="font-bold">Changes update immediately.</strong>{" "}
+                  Printed acrylic standees and NFC tags keep the exact{" "}
+                  <code className="font-mono">/{card.slug}</code> link.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setRenameUnlocked((p) => !p);
+                  setEditedSlug(card.slug);
+                  setConfirmAliasRedirect(false);
+                }}
+                className="shrink-0 text-[11px] font-bold text-[#0F766E] hover:underline cursor-pointer"
+              >
+                {renameUnlocked ? "Cancel Rename" : "Rename Slug"}
+              </button>
+            </div>
+
+            {renameUnlocked && (
+              <div className="pt-2 border-t border-[#ECD0A6] space-y-2">
+                <div className="flex rounded-xl bg-white border border-[#ECD0A6] overflow-hidden">
+                  <span className="inline-flex items-center px-2.5 py-1.5 bg-[#F4F5F4] font-mono text-xs text-[#6A6D6B] border-r border-[#ECD0A6]">
+                    /
+                  </span>
+                  <input
+                    type="text"
+                    value={editedSlug}
+                    onChange={(e) => setEditedSlug(sanitizeSlug(e.target.value))}
+                    aria-label="New standee URL slug"
+                    className="w-full px-2.5 py-1.5 font-mono text-xs text-[#151617] focus:outline-none"
+                  />
+                </div>
+                <label className="flex items-start gap-2 text-[11px] text-[#151617] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmAliasRedirect}
+                    onChange={(e) => setConfirmAliasRedirect(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Confirm rename: preserve{" "}
+                    <code className="font-mono">/{card.slug}</code> via an HTTP 308
+                    permanent redirect in <code className="font-mono">slug_aliases</code>.
+                  </span>
+                </label>
+              </div>
+            )}
           </div>
         </div>
 

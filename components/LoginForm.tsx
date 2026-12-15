@@ -68,11 +68,10 @@ export function LoginForm({ isConfigured }: { isConfigured: boolean }) {
             <QRNovaLogo size="xs" />
           </div>
           <h1 className="font-heading text-3xl font-bold text-[#151617] tracking-[-0.03em] leading-tight">
-            Standees, billing &amp; client jobs cleanly.
+            Dynamic QR hubs &amp; smart standees.
           </h1>
           <p className="text-sm text-[#6A6D6B] max-w-sm">
-            Sign in to manage dynamic QR &amp; NFC standees, 3-page UPI
-            invoices, and active agency work.
+            Sign in to manage all-in-one business QR standees and Google review links.
           </p>
         </div>
 

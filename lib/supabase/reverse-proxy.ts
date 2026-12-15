@@ -2,8 +2,11 @@ import {
   buildSupabaseProxyTargetUrl,
   getSupabaseUpstreamUrl,
 } from "./config";
+import { validateSupabaseProxyPath } from "./proxy-path";
 
-const PROXY_TIMEOUT_MS = 25_000;
+export { validateSupabaseProxyPath, type ProxyPathValidation } from "./proxy-path";
+
+const PROXY_TIMEOUT_MS = 8_000;
 const RETRY_DELAY_MS = 150;
 
 const STRIP_REQUEST_HEADERS = new Set([
@@ -58,8 +61,25 @@ function delay(ms: number): Promise<void> {
 export async function proxySupabaseRequest(
   request: Request
 ): Promise<Response> {
-  const upstreamOrigin = getSupabaseUpstreamUrl();
   const incomingUrl = new URL(request.url);
+  const pathCheck = validateSupabaseProxyPath(incomingUrl.pathname);
+  if (!pathCheck.allowed) {
+    return Response.json(
+      { error: pathCheck.reason ?? "Forbidden Supabase proxy path." },
+      { status: 403 }
+    );
+  }
+
+  const upstreamOrigin = getSupabaseUpstreamUrl();
+  if (!upstreamOrigin) {
+    console.error(
+      "[supabase-proxy] Refusing to proxy request without configured SUPABASE_UPSTREAM_URL or direct NEXT_PUBLIC_SUPABASE_URL."
+    );
+    return Response.json(
+      { error: "Supabase upstream is not configured for this environment." },
+      { status: 503 }
+    );
+  }
   const targetUrl = buildSupabaseProxyTargetUrl(request.url, upstreamOrigin);
 
   // Guard against accidental self-proxying if upstream equals current host
@@ -99,15 +119,18 @@ export async function proxySupabaseRequest(
 
   let upstreamResponse: Response | null = null;
   let lastError: unknown = null;
+  let timedOut = false;
 
   for (let attempt = 1; attempt <= 2; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS);
     try {
       upstreamResponse = await fetch(targetUrl.toString(), {
         method,
         headers: forwardHeaders,
         body: bodyBuffer ? bodyBuffer.slice(0) : undefined,
         redirect: "manual",
-        signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
+        signal: controller.signal,
       });
 
       if (upstreamResponse.status === 530 && attempt === 1) {
@@ -121,13 +144,18 @@ export async function proxySupabaseRequest(
       break;
     } catch (err) {
       lastError = err;
+      timedOut = err instanceof Error && err.name === "AbortError";
       console.warn(
         `[supabase-proxy] Attempt ${attempt} failed for ${method} ${targetUrl.hostname}${targetUrl.pathname}:`,
         err instanceof Error ? err.message : err
       );
-      if (attempt === 1) {
+      if (attempt === 1 && !timedOut) {
         await delay(RETRY_DELAY_MS);
+      } else if (timedOut) {
+        break;
       }
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
@@ -138,10 +166,12 @@ export async function proxySupabaseRequest(
     );
     return Response.json(
       {
-        error: "Supabase upstream request failed.",
+        error: timedOut
+          ? "Supabase upstream request timed out."
+          : "Supabase upstream request failed.",
         upstreamHost: targetUrl.hostname,
       },
-      { status: 502 }
+      { status: timedOut ? 504 : 502 }
     );
   }
 

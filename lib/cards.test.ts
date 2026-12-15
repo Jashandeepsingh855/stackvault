@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  normalizePublicSlug,
   sanitizeSlug,
   generateCardSlug,
   isSafeHttpUrl,
@@ -172,4 +173,10 @@ test("subscription date presets and annual renewal clamp month-ends and extend a
     "05 Dec 2026 → 05 Dec 2027"
   );
   assert.equal(formatSubscriptionRange(null, null), "Lifetime");
+});
+
+test("normalizePublicSlug trims whitespace, decodes percent encoding, and lowercases slugs", () => {
+  assert.equal(normalizePublicSlug("  My-Cafe-101  "), "my-cafe-101");
+  assert.equal(normalizePublicSlug("Noir%20Roastery"), "noir roastery");
+  assert.equal(normalizePublicSlug("UPPER_Slug"), "upper_slug");
 });

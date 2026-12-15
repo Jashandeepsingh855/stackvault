@@ -18,6 +18,21 @@ export interface Card {
   is_active: boolean;
   start_date?: string | null;
   end_date?: string | null;
+  deleted_at?: string | null;
+  client_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClientProfile {
+  id: string;
+  user_id?: string;
+  business_name: string;
+  owner_name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  notes?: string | null;
+  status: "active" | "paused" | "archived";
   created_at: string;
   updated_at: string;
 }

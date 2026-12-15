@@ -20,6 +20,15 @@ export const RESERVED_SLUGS = new Set([
   "sitemap.xml",
 ]);
 
+/** Normalize an incoming dynamic route slug cleanly for case-insensitive DB lookup. */
+export function normalizePublicSlug(input: string): string {
+  try {
+    return decodeURIComponent(input).trim().toLowerCase();
+  } catch {
+    return input.trim().toLowerCase();
+  }
+}
+
 /** Normalize user input into a URL-safe lowercase slug. */
 export function sanitizeSlug(input: string): string {
   return input
@@ -281,14 +290,16 @@ export function formatSubscriptionRange(
 }
 
 export function computeDashboardStats(cards: Card[], now = new Date()) {
-  const totalCards = cards.length;
-  const totalScans = cards.reduce((sum, c) => sum + (c.scan_count || 0), 0);
+  const nonArchived = cards.filter((c) => !c.deleted_at);
+  const archivedCards = cards.length - nonArchived.length;
+  const totalCards = nonArchived.length;
+  const totalScans = nonArchived.reduce((sum, c) => sum + (c.scan_count || 0), 0);
   let activeCards = 0;
   let pausedCards = 0;
   let expiredCards = 0;
   let scheduledCards = 0;
 
-  for (const card of cards) {
+  for (const card of nonArchived) {
     const status = getStandeeEffectiveStatus(card, now);
     if (status === "active") activeCards += 1;
     else if (status === "expired") expiredCards += 1;
@@ -296,7 +307,7 @@ export function computeDashboardStats(cards: Card[], now = new Date()) {
     else pausedCards += 1;
   }
 
-  const topCard = cards.reduce<Card | null>(
+  const topCard = nonArchived.reduce<Card | null>(
     (best, c) => (!best || c.scan_count > best.scan_count ? c : best),
     null
   );
@@ -308,6 +319,7 @@ export function computeDashboardStats(cards: Card[], now = new Date()) {
     pausedCards,
     expiredCards,
     scheduledCards,
+    archivedCards,
     topCard,
   };
 }

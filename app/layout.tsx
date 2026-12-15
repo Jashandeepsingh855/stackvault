@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
-import { SmoothScrollProvider } from "@/components/SmoothScrollProvider";
 import { ToastProvider } from "@/components/ToastProvider";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -23,9 +22,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "QRNova — Dynamic QR & NFC Operating Console",
+  title: "QRNova — Dynamic QR & NFC Standee Platform",
   description:
-    "All-in-one operating suite for QRNova dynamic QR & NFC standees, digital menus, smart hubs, and client job tracking.",
+    "Commercial platform for QRNova all-in-one dynamic QR standees and Google review hubs.",
   icons: {
     icon: [
       { url: "/icon.svg", type: "image/svg+xml" },
@@ -47,9 +46,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${plusJakarta.variable} ${plusJakartaBody.variable} ${jetbrainsMono.variable} antialiased`}
     >
       <body className="min-h-full bg-[#E4E6E5] text-[#151617] font-sans selection:bg-[#212224] selection:text-[#F5E0C0]">
-        <SmoothScrollProvider>
-          <ToastProvider>{children}</ToastProvider>
-        </SmoothScrollProvider>
+        <ToastProvider>{children}</ToastProvider>
       </body>
     </html>
   );

@@ -10,7 +10,9 @@ import {
   UserCheck,
 } from "lucide-react";
 import { exportBlobFile } from "@/lib/file-download";
+import { resolvePublicMediaUrl } from "@/lib/media";
 import {
+  buildSafeMailtoHref,
   buildVCardString,
   buildWhatsAppChatUrl,
   normalizeContactWebsiteOrSocial,
@@ -57,10 +59,10 @@ export function PublicContactCard({ contact, slug }: PublicContactCardProps) {
         <section className="rounded-[28px] bg-gradient-to-br from-[#2B2C2F] via-[#212224] to-[#17181A] text-white p-6 space-y-5 shadow-[0_20px_44px_-18px_rgba(21,22,23,0.45)]">
           <div className="flex items-start justify-between gap-3">
             <div className="w-16 h-16 rounded-2xl bg-white text-[#151617] flex items-center justify-center overflow-hidden font-heading text-lg font-extrabold shrink-0 shadow-sm">
-              {contact.logoUrl ? (
+              {resolvePublicMediaUrl(contact.logoUrl) ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
-                  src={contact.logoUrl}
+                  src={resolvePublicMediaUrl(contact.logoUrl) ?? undefined}
                   alt={contact.fullName}
                   className="w-full h-full object-contain p-1.5"
                 />
@@ -136,9 +138,9 @@ export function PublicContactCard({ contact, slug }: PublicContactCardProps) {
               </div>
             )}
 
-            {contact.email && (
+            {buildSafeMailtoHref(contact.email) && (
               <a
-                href={`mailto:${contact.email}`}
+                href={buildSafeMailtoHref(contact.email) ?? undefined}
                 className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-[#F4F5F4] hover:bg-[#EAECEB] transition-colors"
               >
                 <span className="inline-flex items-center gap-1.5 text-[#6A6D6B] font-medium">
