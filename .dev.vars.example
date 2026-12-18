@@ -20,3 +20,6 @@ OPENROUTER_API_KEY=your-openrouter-api-key
 NEXT_PUBLIC_SITE_URL=https://qrnova.online
 # Optional: enable edge read cache for /[slug] and /menu/[slug]
 ENABLE_EDGE_QR_CACHE=true
+# Optional: Cloudflare Worker + D1 active-passive read failover URL
+# FAILOVER_WORKER_URL=https://smartqr-failover.<your-subdomain>.workers.dev
+# NEXT_PUBLIC_FAILOVER_WORKER_URL=https://smartqr-failover.<your-subdomain>.workers.dev

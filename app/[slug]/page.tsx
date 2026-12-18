@@ -36,6 +36,7 @@ import {
   isEdgeQrCacheEnabledValue,
   setCachedQrPayload,
 } from "@/lib/edge-cache";
+import { readQrThroughFailoverWorker } from "@/lib/qr-failover";
 import { getSupabaseEnvConfig } from "@/lib/supabase/config";
 import { readServerEnvVar } from "@/lib/supabase/server";
 
@@ -121,11 +122,17 @@ export default async function DynamicSlugRedirectPage({
 
   if (!cachedResolution) {
     let supabase: ReturnType<typeof getPublicSupabase> = null;
+    let supabasePrimaryFailed = false;
+
     try {
       supabase = getPublicSupabase();
+      if (!supabase) {
+        supabasePrimaryFailed = true;
+      }
     } catch (err) {
       console.error("[slug] Failed to initialize public Supabase client:", err);
       supabase = null;
+      supabasePrimaryFailed = true;
     }
 
     if (supabase) {
@@ -153,20 +160,29 @@ export default async function DynamicSlugRedirectPage({
           if (!legacyError && legacyCard) {
             card = legacyCard as ResolvedSlugCard;
           } else {
-            const { data: minimalCard } = await supabase
+            const { data: minimalCard, error: minimalError } = await supabase
               .from("cards")
               .select("destination_url, is_active, business_name")
               .eq("slug", slug)
               .maybeSingle();
+            if (legacyError && minimalError) {
+              supabasePrimaryFailed = true;
+            }
             card = (minimalCard as ResolvedSlugCard | null) ?? null;
           }
         }
 
-        if (!card) {
-          const { data: aliasRows } = await supabase.rpc("resolve_slug_alias", {
-            lookup_slug: slug,
-            expected_type: "card",
-          });
+        if (!card && !supabasePrimaryFailed) {
+          const { data: aliasRows, error: aliasError } = await supabase.rpc(
+            "resolve_slug_alias",
+            {
+              lookup_slug: slug,
+              expected_type: "card",
+            }
+          );
+          if (aliasError && aliasError.code !== "PGRST202") {
+            console.warn("[slug] resolve_slug_alias failed:", aliasError.message);
+          }
           const candidateSlug =
             Array.isArray(aliasRows) &&
             aliasRows[0] &&
@@ -180,6 +196,30 @@ export default async function DynamicSlugRedirectPage({
       } catch (err) {
         console.error("[slug] Failed resolving standee destination:", err);
         card = null;
+        supabasePrimaryFailed = true;
+      }
+    }
+
+    // Active-Passive Failover: if Supabase primary is unreachable, read from Worker + D1
+    if (supabasePrimaryFailed && !card && !aliasRedirectSlug) {
+      const workerUrl =
+        (await readServerEnvVar("FAILOVER_WORKER_URL")) ||
+        (await readServerEnvVar("NEXT_PUBLIC_FAILOVER_WORKER_URL"));
+      if (workerUrl) {
+        const failover = await readQrThroughFailoverWorker(slug, { workerUrl });
+        if (failover.ok) {
+          if (failover.aliasTargetSlug && failover.aliasTargetSlug !== slug) {
+            aliasRedirectSlug = normalizePublicSlug(failover.aliasTargetSlug);
+          } else if (!failover.card.deleted_at) {
+            card = {
+              destination_url: failover.card.destination_url,
+              is_active: failover.card.is_active,
+              business_name: failover.card.business_name,
+              start_date: failover.card.start_date,
+              end_date: failover.card.end_date,
+            };
+          }
+        }
       }
     }
   }

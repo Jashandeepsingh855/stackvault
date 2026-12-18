@@ -1,0 +1,33 @@
+name = "smartqr-failover"
+main = "index.ts"
+compatibility_date = "2026-11-15"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "smartqr-db"
+database_id = "a05fd3a6-cad0-491e-81cf-aec2ac55ab09"
+migrations_dir = "migrations"
+
+[triggers]
+crons = [
+  "0 */6 * * *", # Keep-alive ping to prevent Supabase Free-tier 7-day pause
+  "0 21 * * *",  # Daily Supabase -> D1 mirror sync + Google Drive JSON backup
+]
+
+[vars]
+# Primary Supabase table overrides (defaults match QRNova's public.cards & public.clients)
+SUPABASE_QR_TABLE = "cards"
+SUPABASE_PROFILE_TABLE = "clients"
+
+# ---------------------------------------------------------------------------
+# Encrypted Cloudflare Secrets (DO NOT commit real values here; set via CLI):
+#   npx wrangler secret put SUPABASE_URL --config workers/smartqr-failover/wrangler.toml
+#   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config workers/smartqr-failover/wrangler.toml
+#   npx wrangler secret put GOOGLE_CLIENT_ID --config workers/smartqr-failover/wrangler.toml
+#   npx wrangler secret put GOOGLE_CLIENT_SECRET --config workers/smartqr-failover/wrangler.toml
+#   npx wrangler secret put GOOGLE_REFRESH_TOKEN --config workers/smartqr-failover/wrangler.toml
+#   npx wrangler secret put GOOGLE_DRIVE_FOLDER_ID --config workers/smartqr-failover/wrangler.toml
+# Optional guard for /test-backup in production:
+#   npx wrangler secret put BACKUP_TRIGGER_SECRET --config workers/smartqr-failover/wrangler.toml
+# ---------------------------------------------------------------------------
